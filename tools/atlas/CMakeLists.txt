@@ -13,6 +13,9 @@ add_executable(blah_atlas_packer main.cpp
     "${blah_dir}/src/blah_stream.cpp"
     "${blah_dir}/src/blah_string.cpp")
 target_compile_features(blah_atlas_packer PRIVATE cxx_std_17)
+if(MSVC)
+    target_compile_options(blah_atlas_packer PRIVATE /EHsc)
+endif()
 target_compile_definitions(blah_atlas_packer PRIVATE BLAH_OFFLINE_ASSETS)
 target_include_directories(blah_atlas_packer PRIVATE "${blah_dir}/include"
     "${BLAH_ATLAS_JSON_INCLUDE_DIR}")
