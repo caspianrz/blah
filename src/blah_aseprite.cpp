@@ -24,20 +24,32 @@ namespace {
 	// Chunk reads cannot consume bytes from the next chunk.
 	class ChunkStream final : public Stream {
 	  public:
-		ChunkStream(Stream &source, size_t end) : source(source), end(end) {}
-		bool failed = false;
-		size_t length() const override { return end; }
-		size_t position() const override { return source.position(); }
+		ChunkStream(Stream &source, size_t end) : source(source), end(end) {
+		}
+		bool   failed = false;
+		size_t length() const override {
+			return end;
+		}
+		size_t position() const override {
+			return source.position();
+		}
 		size_t seek(size_t pos) override {
 			if (pos > end) {
 				failed = true;
-				pos = end;
+				pos	   = end;
 			}
 			return source.seek(pos);
 		}
-		bool is_open() const override { return true; }
-		bool is_readable() const override { return true; }
-		bool is_writable() const override { return false; }
+		bool is_open() const override {
+			return true;
+		}
+		bool is_readable() const override {
+			return true;
+		}
+		bool is_writable() const override {
+			return false;
+		}
+
 	  protected:
 		size_t read_data(void *out, size_t size) override {
 			if (size > end - position() || source.read(out, size) != size) {
@@ -47,24 +59,29 @@ namespace {
 			}
 			return size;
 		}
-		size_t write_data(const void *, size_t) override { return 0; }
+		size_t write_data(const void *, size_t) override {
+			return 0;
+		}
+
 	  private:
 		Stream &source;
-		size_t end;
+		size_t	end;
 	};
-}
+} // namespace
 
 void Aseprite::parse(Stream &stream) {
 	const auto start = stream.position();
 	if (!stream.is_readable() || stream.length() - start < 128 ||
-		stream.read_u32() != stream.length() - start || stream.read_u16() != 0xA5E0)
+		stream.read_u32() != stream.length() - start ||
+		stream.read_u16() != 0xA5E0)
 		return;
 
 	const int frame_count = stream.read_u16();
-	width = stream.read_u16();
-	height = stream.read_u16();
-	const int depth = stream.read_u16();
-	if (!frame_count || !width || !height || i64(width) * height > INT32_MAX / 4 ||
+	width				  = stream.read_u16();
+	height				  = stream.read_u16();
+	const int depth		  = stream.read_u16();
+	if (!frame_count || !width || !height ||
+		i64(width) * height > INT32_MAX / 4 ||
 		(depth != 8 && depth != 16 && depth != 32))
 		return;
 	mode = static_cast<Modes>(depth / 8);
@@ -91,10 +108,10 @@ void Aseprite::parse(Stream &stream) {
 		}
 		const auto frame_end = frame_start + frame_size;
 		const auto old_count = stream.read_u16();
-		frames[i].duration = stream.read_u16();
+		frames[i].duration	 = stream.read_u16();
 		stream.read_u16();
-		const auto new_count = stream.read_u32();
-		const auto count = old_count == 0xFFFF ? new_count : old_count;
+		const auto new_count	= stream.read_u32();
+		const auto count		= old_count == 0xFFFF ? new_count : old_count;
 		const auto chunks_start = stream.position();
 
 		bool modern_palette = false;
@@ -117,23 +134,36 @@ void Aseprite::parse(Stream &stream) {
 		m_last_userdata = nullptr;
 		stream.seek(chunks_start);
 		for (unsigned j = 0; j < count; ++j) {
-			const auto pos = stream.position();
-			const auto end = pos + stream.read_u32();
-			const auto type = static_cast<Chunks>(stream.read_u16());
+			const auto	pos	 = stream.position();
+			const auto	end	 = pos + stream.read_u32();
+			const auto	type = static_cast<Chunks>(stream.read_u16());
 			ChunkStream chunk(stream, end);
 			switch (type) {
-				case Chunks::Layer: parse_layer(chunk, i); break;
-				case Chunks::Cel: parse_cel(chunk, i, end); break;
+				case Chunks::Layer:
+					parse_layer(chunk, i);
+					break;
+				case Chunks::Cel:
+					parse_cel(chunk, i, end);
+					break;
 				case Chunks::OldPaletteA:
 				case Chunks::OldPaletteB:
 					if (!modern_palette)
 						parse_old_palette(chunk, type == Chunks::OldPaletteB);
 					break;
-				case Chunks::Palette: parse_palette(chunk, i); break;
-				case Chunks::UserData: parse_user_data(chunk, i); break;
-				case Chunks::FrameTags: parse_tag(chunk, i); break;
-				case Chunks::Slice: parse_slice(chunk, i); break;
-				default: break;
+				case Chunks::Palette:
+					parse_palette(chunk, i);
+					break;
+				case Chunks::UserData:
+					parse_user_data(chunk, i);
+					break;
+				case Chunks::FrameTags:
+					parse_tag(chunk, i);
+					break;
+				case Chunks::Slice:
+					parse_slice(chunk, i);
+					break;
+				default:
+					break;
 			}
 			if (chunk.failed || !m_valid) {
 				m_valid = false;
@@ -158,11 +188,11 @@ void Aseprite::parse(Stream &stream) {
 		stream.seek(frame_end);
 	}
 	for (const auto &tag: tags)
-		m_valid &= tag.from <= tag.to && tag.to < frame_count && int(tag.loops) <= 3 &&
-			int(tag.loops) >= 0;
+		m_valid &= tag.from <= tag.to && tag.to < frame_count &&
+				   int(tag.loops) <= 3 && int(tag.loops) >= 0;
 	for (const auto &slice: slices)
 		m_valid &= slice.frame >= 0 && slice.frame < frame_count &&
-			slice.width > 0 && slice.height > 0;
+				   slice.width > 0 && slice.height > 0;
 	m_valid &= stream.position() == stream.length();
 	m_last_userdata = nullptr;
 }
@@ -209,7 +239,8 @@ void Aseprite::parse_cel(Stream &stream, int frameIndex, size_t maxPosition) {
 		auto width	= stream.read_u16(Endian::Little);
 		auto height = stream.read_u16(Endian::Little);
 		if (!width || !height || i64(width) * height > INT32_MAX / 4 ||
-			(celType == 0 && i64(width) * height * int(mode) > maxPosition - stream.position())) {
+			(celType == 0 && i64(width) * height * int(mode) >
+								 maxPosition - stream.position())) {
 			m_valid = false;
 			return;
 		}
@@ -265,7 +296,7 @@ void Aseprite::parse_cel(Stream &stream, int frameIndex, size_t maxPosition) {
 	// this cel directly references a previous cel
 	else if (celType == 1) {
 		cel.linked_frame_index = stream.read_u16(Endian::Little);
-		m_valid = cel.linked_frame_index < frameIndex;
+		m_valid				   = cel.linked_frame_index < frameIndex;
 	} else {
 		m_valid = false;
 	}
@@ -380,7 +411,7 @@ void Aseprite::parse_tag(Stream &stream, int frame) {
 
 void Aseprite::parse_slice(Stream &stream, int frame) {
 	auto count = stream.read_u32(Endian::Little);
-	int flags = stream.read_u32(Endian::Little);
+	int	 flags = stream.read_u32(Endian::Little);
 	stream.read_u32(Endian::Little); // reserved
 
 	String name;
@@ -435,7 +466,7 @@ void Aseprite::render_cel(Cel *cel, Frame *frame) {
 	const auto srcY	 = cel->y;
 	const auto alpha = cel->alpha;
 	while (cel->linked_frame_index >= 0) {
-		auto &frame = frames[cel->linked_frame_index];
+		auto &frame	 = frames[cel->linked_frame_index];
 		auto *linked = cel;
 		for (auto &it: frame.cels)
 			if (it.layer_index == cel->layer_index) {

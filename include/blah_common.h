@@ -1,8 +1,9 @@
 #pragma once
 
+#include <cstddef>	// for std::size_t
+#include <cstring>	// for memset
 #include <math.h>	// for standard lib math functions used in blah_calc.h
 #include <stdarg.h> // for string format methods
-#include <cstddef>  // for std::size_t
 #include <stdint.h> // for integer types
 #include <stdio.h>	// for vsnprintf
 #include <stdlib.h> // for abort
