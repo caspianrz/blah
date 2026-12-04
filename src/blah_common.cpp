@@ -12,9 +12,12 @@ void Log::info(const char *format, ...) {
 	vsnprintf(msg, sizeof(char) * max_length, format, ap);
 	va_end(ap);
 
+#ifndef BLAH_OFFLINE_ASSETS
 	if (App::is_running() && App::config().on_log) {
 		App::config().on_log(msg, Category::Info);
-	} else {
+	} else
+#endif
+	{
 		printf("%s\n", msg);
 	}
 }
@@ -26,9 +29,12 @@ void Log::warn(const char *format, ...) {
 	vsnprintf(msg, sizeof(char) * max_length, format, ap);
 	va_end(ap);
 
+#ifndef BLAH_OFFLINE_ASSETS
 	if (App::is_running() && App::config().on_log) {
 		App::config().on_log(msg, Category::Warning);
-	} else {
+	} else
+#endif
+	{
 		printf("WARN: %s\n", msg);
 	}
 }
@@ -40,9 +46,12 @@ void Log::error(const char *format, ...) {
 	vsnprintf(msg, sizeof(char) * max_length, format, ap);
 	va_end(ap);
 
+#ifndef BLAH_OFFLINE_ASSETS
 	if (App::is_running() && App::config().on_log) {
 		App::config().on_log(msg, Category::Error);
-	} else {
+	} else
+#endif
+	{
 		printf("ERROR: %s\n", msg);
 	}
 }

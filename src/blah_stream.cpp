@@ -205,6 +205,7 @@ size_t Stream::write_f64(double value, Endian endian) {
 	return write_data(&value, sizeof(double));
 }
 
+#ifndef BLAH_OFFLINE_ASSETS
 // File Stream Implementation
 
 FileStream::FileStream(const FilePath &path, FileMode mode) :
@@ -245,6 +246,8 @@ bool FileStream::is_readable() const {
 bool FileStream::is_writable() const {
 	return m_file && m_file->mode() != FileMode::OpenRead;
 }
+
+#endif
 
 // Memory Stream Implementation
 

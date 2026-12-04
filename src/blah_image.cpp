@@ -48,6 +48,7 @@ Image::Image(Stream &stream) {
 	from_stream(stream);
 }
 
+#ifndef BLAH_OFFLINE_ASSETS
 Image::Image(const FilePath &file) {
 	width = height	 = 0;
 	pixels			 = nullptr;
@@ -57,6 +58,8 @@ Image::Image(const FilePath &file) {
 	if (fs.is_readable())
 		from_stream(fs);
 }
+
+#endif
 
 Image::Image(int w, int h) {
 	BLAH_ASSERT(w >= 0 && h >= 0,
@@ -178,10 +181,13 @@ void Image::set_pixels(const Recti &rect, Color *data) {
 	}
 }
 
+#ifndef BLAH_OFFLINE_ASSETS
 bool Image::save_png(const FilePath &file) const {
 	FileStream fs(file, FileMode::CreateWrite);
 	return save_png(fs);
 }
+
+#endif
 
 bool Image::save_png(Stream &stream) const {
 	BLAH_ASSERT(pixels != nullptr, "Image Pixel data cannot be null");
@@ -200,10 +206,13 @@ bool Image::save_png(Stream &stream) const {
 	return false;
 }
 
+#ifndef BLAH_OFFLINE_ASSETS
 bool Image::save_jpg(const FilePath &file, int quality) const {
 	FileStream fs(file, FileMode::CreateWrite);
 	return save_jpg(fs, quality);
 }
+
+#endif
 
 bool Image::save_jpg(Stream &stream, int quality) const {
 	BLAH_ASSERT(pixels != nullptr, "Image Pixel data cannot be null");

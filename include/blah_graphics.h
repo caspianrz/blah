@@ -168,6 +168,18 @@ namespace Blah {
 		Repeat // Repeats the texture
 	};
 
+	enum class BatchFlushCause { texture, sampler, material, blend, scissor, layer, submit, count };
+
+	struct RenderFrameStats {
+		u64 draw_calls = 0;
+		// Nonempty texture slots submitted to the backend with draw calls.
+		u64 texture_bindings = 0;
+		u64 batch_flushes[static_cast<int>(BatchFlushCause::count)] = {};
+	};
+
+	// Statistics from the last completed application frame.
+	const RenderFrameStats &render_frame_stats();
+
 	// Texture Sampler State, applied during rendering
 	struct TextureSampler {
 		// Filter Mode
@@ -386,6 +398,8 @@ namespace Blah {
 
 	// A 2D Texture held by the GPU to be used during rendering
 	class Texture {
+		friend class SpriteAsset;
+		bool m_atlas_page = false;
 	  protected:
 		Texture() = default;
 
@@ -444,6 +458,8 @@ namespace Blah {
 		// Gets the data of the Texture.
 		// If the Texture Format is not RGBA, this won't do anything.
 		void get_data(Color *data);
+
+		bool is_atlas_page() const { return m_atlas_page; }
 
 		// Returns true if the Texture is part of a FrameBuffer
 		virtual bool is_framebuffer() const = 0;

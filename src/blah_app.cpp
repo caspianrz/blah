@@ -270,10 +270,15 @@ void Internal::app_step() {
 
 	// Draw Frame
 	{
+		Internal::begin_render_stats();
 		app_renderer_api->before_render();
 		if (app_config.on_render != nullptr)
 			app_config.on_render();
 		app_renderer_api->after_render();
+		Internal::end_render_stats();
+#if defined(BLAH_TEXTURE_ATLASES) && defined(BLAH_NO_SHARED_PTR)
+		Internal::trim_sprite_textures();
+#endif
 		Platform::present();
 	}
 
@@ -294,6 +299,9 @@ void Internal::app_step() {
 
 void Internal::app_shutdown() {
 	// shutdown systems
+#ifdef BLAH_TEXTURE_ATLASES
+	Internal::reset_sprite_assets();
+#endif
 	Internal::input_shutdown();
 	if (app_renderer_api) {
 		app_renderer_api->shutdown();

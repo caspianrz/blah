@@ -223,6 +223,7 @@ namespace Blah {
 		};
 
 		struct DrawBatch {
+			BatchFlushCause cause = BatchFlushCause::submit;
 			int			   layer;
 			int			   offset;
 			int			   elements;
@@ -246,6 +247,7 @@ namespace Blah {
 		u8					m_tex_mult	 = 255;
 		u8					m_tex_wash	 = 0;
 		DrawBatch			m_batch;
+		TextureSampler m_requested_sampler;
 		Vector<Vertex>		m_vertices;
 		Vector<u32>			m_indices;
 		Vector<Mat3x2f>		m_matrix_stack;

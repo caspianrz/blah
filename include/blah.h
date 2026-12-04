@@ -16,6 +16,9 @@
 #include "blah_packer.h"
 #include "blah_post_process.h"
 #include "blah_spatial.h"
+#ifdef BLAH_TEXTURE_ATLASES
+#include "blah_sprite_asset.h"
+#endif
 #include "blah_spritefont.h"
 #include "blah_stackvector.h"
 #include "blah_stream.h"

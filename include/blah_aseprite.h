@@ -29,7 +29,7 @@ namespace Blah {
 			Slice		= 0x2022
 		};
 
-		enum class LoopDirections { Forward = 0, Reverse = 1, PingPong = 2 };
+		enum class LoopDirections { Forward = 0, Reverse = 1, PingPong = 2, PingPongReverse = 3 };
 
 		enum class LayerFlags {
 			Visible			 = 1,
@@ -80,6 +80,7 @@ namespace Blah {
 		struct Tag {
 			String		   name;
 			LoopDirections loops = LoopDirections::Forward;
+			int            repeat = 0;
 			int			   from	 = 0;
 			int			   to	 = 0;
 			Color		   color;
@@ -92,6 +93,8 @@ namespace Blah {
 			Point	 origin;
 			int		 width	   = 0;
 			int		 height	   = 0;
+			bool     has_center = false;
+			Recti    center;
 			bool	 has_pivot = false;
 			Point	 pivot;
 			UserData userdata;
@@ -109,8 +112,11 @@ namespace Blah {
 		Aseprite() = default;
 		Aseprite(const FilePath &path);
 		Aseprite(Stream &stream);
+		bool valid() const { return m_valid; }
 
 	  private:
+		friend struct SpriteAssetStore;
+		bool m_valid = false;
 		UserData *m_last_userdata	  = nullptr;
 		u8		  m_transparent_index = 0;
 

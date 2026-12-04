@@ -106,12 +106,14 @@ namespace {
 		}                                                                      \
 	}
 
-#define INSERT_BATCH()                                                         \
+#define INSERT_BATCH(reason)                                                         \
 	do {                                                                       \
 		m_batches.expand();                                                    \
 		for (auto i = m_batches.size() - 1; i > m_batch_insert; i--)           \
 			m_batches[i] = std::move(m_batches[i - 1]);                        \
-		m_batches[m_batch_insert++] = m_batch;                                 \
+		m_batch.cause = BatchFlushCause::reason;                                \
+		m_batches[m_batch_insert++] = m_batch;                                  \
+		m_batch.cause = BatchFlushCause::submit;                                 \
 		m_batch.offset += m_batch.elements;                                    \
 		m_batch.elements = 0;                                                  \
 	} while (0)
@@ -119,7 +121,7 @@ namespace {
 // Compares a Batcher variable, and starts a new batch if it has changed
 #define SET_BATCH_VAR(variable)                                                \
 	if (m_batch.elements > 0 && (variable) != m_batch.variable)                \
-		INSERT_BATCH();                                                        \
+		INSERT_BATCH(variable);                                                \
 	m_batch.variable = variable;
 
 void Batch::push_matrix(const Mat3x2f &matrix, bool absolute) {
@@ -192,7 +194,8 @@ void Batch::push_layer(int layer) {
 	m_layer_stack.push_back(m_batch.layer);
 
 	if (layer != m_batch.layer) {
-		INSERT_BATCH();
+		if (m_batch.elements > 0)
+			INSERT_BATCH(layer);
 
 		// TODO:
 		// binary search
@@ -210,7 +213,8 @@ int Batch::pop_layer() {
 	int layer = m_layer_stack.pop();
 
 	if (layer != was) {
-		INSERT_BATCH();
+		if (m_batch.elements > 0)
+			INSERT_BATCH(layer);
 
 		// TODO:
 		// binary search
@@ -250,21 +254,28 @@ Batch::ColorMode Batch::peek_color_mode() const {
 }
 
 void Batch::set_texture(const TextureRef &texture) {
-	if (m_batch.elements > 0 && texture != m_batch.texture && m_batch.texture)
-		INSERT_BATCH();
+	const auto sampler = texture && texture->is_atlas_page()
+		? TextureSampler(TextureFilter::Nearest, TextureWrap::Clamp, TextureWrap::Clamp)
+		: m_requested_sampler;
+	if (m_batch.elements > 0 && m_batch.texture) {
+		if (texture != m_batch.texture)
+			INSERT_BATCH(texture);
+		else if (sampler != m_batch.sampler)
+			INSERT_BATCH(sampler);
+	}
+	m_batch.sampler = sampler;
 
 	if (m_batch.texture != texture) {
-		m_batch.texture			= texture;
+		m_batch.texture = texture;
 		m_batch.flip_vertically = App::renderer().origin_bottom_left &&
-								  texture && texture->is_framebuffer();
+								 texture && texture->is_framebuffer();
 	}
 }
 
 void Batch::set_sampler(const TextureSampler &sampler) {
-	if (m_batch.elements > 0 && sampler != m_batch.sampler)
-		INSERT_BATCH();
-
-	m_batch.sampler = sampler;
+	// Apply the sampler when the next texture is used. Intervening solid
+	// geometry does not sample the texture.
+	m_requested_sampler = sampler;
 }
 
 void Batch::render(const TargetRef &target) {
@@ -349,6 +360,7 @@ void Batch::render_single_batch(DrawCall &pass, const DrawBatch &b,
 	pass.index_start = (i64) b.offset * 3;
 	pass.index_count = (i64) b.elements * 3;
 
+	Internal::record_batch_flush(b.cause);
 	pass.perform();
 }
 
@@ -367,7 +379,8 @@ void Batch::clear() {
 	m_batch.blend	 = BlendMode::Normal;
 	m_batch.material.reset();
 	m_batch.texture.reset();
-	m_batch.sampler	  = default_sampler;
+	m_batch.sampler = m_requested_sampler = default_sampler;
+	m_batch.cause = BatchFlushCause::submit;
 	m_batch.scissor.w = m_batch.scissor.h = -1;
 	m_batch.flip_vertically				  = false;
 

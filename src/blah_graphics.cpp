@@ -587,6 +587,27 @@ DrawCall::DrawCall() {
 	cull		   = Cull::None;
 }
 
+namespace {
+	RenderFrameStats current_frame_stats;
+	RenderFrameStats completed_frame_stats;
+}
+
+const RenderFrameStats &Blah::render_frame_stats() {
+	return completed_frame_stats;
+}
+
+void Internal::begin_render_stats() {
+	current_frame_stats = {};
+}
+
+void Internal::end_render_stats() {
+	completed_frame_stats = current_frame_stats;
+}
+
+void Internal::record_batch_flush(BatchFlushCause cause) {
+	++current_frame_stats.batch_flushes[static_cast<int>(cause)];
+}
+
 void DrawCall::perform() {
 	BLAH_ASSERT_RENDERER();
 	BLAH_ASSERT(material, "Trying to draw with an invalid Material");
@@ -650,5 +671,8 @@ void DrawCall::perform() {
 			pass.scissor.overlap_rect(Rectf(0, 0, draw_size.x, draw_size.y));
 
 	// perform render
+	++current_frame_stats.draw_calls;
+	for (const auto &texture : pass.material->textures())
+		current_frame_stats.texture_bindings += bool(texture);
 	Internal::app_renderer()->render(pass);
 }

@@ -11,6 +11,15 @@
 
 namespace Blah {
 	namespace Internal {
+		void begin_render_stats();
+		void end_render_stats();
+		void record_batch_flush(BatchFlushCause cause);
+#ifdef BLAH_TEXTURE_ATLASES
+		void reset_sprite_assets();
+#ifdef BLAH_NO_SHARED_PTR
+		void trim_sprite_textures();
+#endif
+#endif
 		void	  app_step();
 		void	  app_shutdown();
 		Renderer *app_renderer();
