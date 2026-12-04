@@ -8,10 +8,11 @@ struct BatchVertex
 
 struct BatchVaryings
 {
-    float4 position : SV_Position;
     float2 uv : TEXCOORD0;
     float4 color : TEXCOORD1;
     float4 mask : TEXCOORD2;
+    // Keep the Direct3D pixel inputs in the first three signature registers.
+    float4 position : SV_Position;
 };
 
 [[vk::binding(0, 1)]]

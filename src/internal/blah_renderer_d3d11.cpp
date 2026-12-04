@@ -407,7 +407,7 @@ namespace Blah {
 
 			// create vertex shader
 			{
-				hr = RENDERER->device->CreateVertexShader(
+				const HRESULT hr = RENDERER->device->CreateVertexShader(
 					vertex_blob->GetBufferPointer(),
 					vertex_blob->GetBufferSize(), NULL, &vertex);
 
@@ -417,7 +417,7 @@ namespace Blah {
 
 			// create fragment shader
 			{
-				hr = RENDERER->device->CreatePixelShader(
+				const HRESULT hr = RENDERER->device->CreatePixelShader(
 					fragment_blob->GetBufferPointer(),
 					fragment_blob->GetBufferSize(), NULL, &fragment);
 

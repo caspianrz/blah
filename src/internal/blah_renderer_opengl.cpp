@@ -450,7 +450,7 @@ namespace Blah {
 				typeName = "OTHER";
 				break;
 			case GL_DEBUG_TYPE_PERFORMANCE:
-				typeName = "PEROFRMANCE";
+				typeName = "PERFORMANCE";
 				break;
 			case GL_DEBUG_TYPE_POP_GROUP:
 				typeName = "POP GROUP";

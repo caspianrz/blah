@@ -82,22 +82,33 @@ function(blah_compile_shader target name source entry stage)
                 set(arguments -DBLAH_SDL_GPU)
                 set(style text)
             else()
-                set(format dxbc)
+                # The DXBC target's internal HLSL emission packs constant buffers
+                # into structs. Emit flat HLSL explicitly for uniform reflection.
+                set(format hlsl)
+                set(output "${directory}/${id}.hlsl")
+                set(extra_outputs "${header}")
                 set(profile sm_5_0)
                 if(backend STREQUAL "D3D12")
                     set(profile sm_5_1)
                 endif()
                 set(arguments -profile "${profile}" -DBLAH_DIRECT3D
                     -no-hlsl-pack-constant-buffer-elements)
+                set(embed_command COMMAND "${compiler}" "${output}"
+                    -entry "${entry}" -stage "${stage}" -target dxbc
+                    -profile "${profile}" -pass-through fxc
+                    -source-embed-style u8 -source-embed-name "${id}" -o "${header}")
             endif()
-            list(APPEND arguments -source-embed-style "${style}" -source-embed-name "${id}")
+            if(output STREQUAL header)
+                list(APPEND arguments -source-embed-style "${style}" -source-embed-name "${id}")
+            endif()
         endif()
         add_custom_command(OUTPUT "${output}" ${extra_outputs}
             COMMAND "${compiler}" "${source}" -entry "${entry}" -stage "${stage}"
                 -I "${blah_source}/shaders" -target "${format}" -matrix-layout-row-major -no-mangle
                 -line-directive-mode none ${arguments} -depfile "${depfile}" -o "${output}"
             ${embed_command}
-            DEPENDS "${source}" "${compiler}" "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/EmbedGLSL.cmake"
+            DEPENDS "${source}" "${compiler}" "${CMAKE_CURRENT_FUNCTION_LIST_FILE}"
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/EmbedGLSL.cmake"
             DEPFILE "${depfile}"
             COMMENT "Compiling ${name} for ${backend} with Slang"
             VERBATIM)
