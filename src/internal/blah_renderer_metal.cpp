@@ -1,4 +1,5 @@
 #include "blah_renderer.h"
+#include <blah_compiled_shader.h>
 
 #ifdef BLAH_RENDERER_METAL
 
@@ -360,62 +361,6 @@ namespace Blah {
 							   const ShaderStage &stage);
 	};
 
-	namespace {
-		ShaderData metal_batch_shader() {
-			ShaderData data;
-			data.vertex = R"MSL(
-#include <metal_stdlib>
-using namespace metal;
-
-struct BatchVertex {
-	float2 position [[attribute(0)]];
-	float2 uv [[attribute(1)]];
-	float4 tint [[attribute(2)]];
-	float4 weights [[attribute(3)]];
-};
-
-struct BatchVaryings {
-	float4 position [[position]];
-	float2 uv;
-	float4 tint;
-	float4 weights;
-};
-
-struct BatchUniforms {
-	float4x4 u_matrix;
-};
-
-vertex BatchVaryings vertex_main(BatchVertex in [[stage_in]],
-								constant BatchUniforms &batch [[buffer(0)]]) {
-	float4 position = batch.u_matrix * float4(in.position, 0, 1);
-	position.z = clamp(position.z, 0.0f, position.w);
-	return {position, in.uv, in.tint, in.weights};
-}
-)MSL";
-			data.fragment = R"MSL(
-#include <metal_stdlib>
-using namespace metal;
-
-struct BatchVaryings {
-	float4 position [[position]];
-	float2 uv;
-	float4 tint;
-	float4 weights;
-};
-
-fragment float4 fragment_main(BatchVaryings in [[stage_in]],
-							  texture2d<float> image [[texture(0)]],
-							  sampler image_sampler [[sampler(0)]]) {
-	float4 pixel = image.sample(image_sampler, in.uv);
-	return (in.weights.x * pixel + in.weights.y * pixel.a + in.weights.z) * in.tint;
-}
-)MSL";
-			data.metal_vertex.uniform_buffers.expand()->push_back({"u_matrix", UniformType::Mat4x4});
-			data.metal_fragment.textures.push_back("u_texture");
-			return data;
-		}
-	} // namespace
-
 	bool Renderer_Metal::init() {
 #if defined(DEBUG) || defined(_DEBUG)
 		constexpr bool debug = true;
@@ -458,7 +403,7 @@ fragment float4 fragment_main(BatchVaryings in [[stage_in]],
 		info.max_texture_size = 16384;
 		info.origin_bottom_left = false;
 
-		const auto data = metal_batch_shader();
+		const auto data = CompiledShaders::batch_shader_data(info.type);
 		default_batcher_shader = create_shader(&data);
 		const auto properties = SDL_GetGPUDeviceProperties(gpu->handle);
 		Log::info("Metal %s",

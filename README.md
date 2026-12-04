@@ -53,6 +53,35 @@ int main()
 
 Additional renderers can be added by implementing the [renderer interface](src/internal/blah_renderer.h).
 
+#### Building shaders
+
+CMake looks for a host `slangc` on PATH and in the Vulkan SDK. To use a
+specific compiler, configure with `-DBLAH_SLANGC=/path/to/slangc`. If CMake
+finds no compiler, it downloads and verifies the pinned Slang prebuilt for
+the build host.
+
+Write shaders in Slang and register each entry point on the target that uses it.
+For example, after `add_subdirectory(blah)` and `add_executable(my_game ...)`:
+
+```cmake
+blah_compile_shader(my_game example_vertex example.slang vs_main vertex)
+blah_compile_shader(my_game example_fragment example.slang ps_main fragment)
+target_link_libraries(my_game PRIVATE blah)
+```
+
+Include the generated `example_vertex.hpp` and `example_fragment.hpp` headers.
+Their functions in `Blah::CompiledShaders` select the embedded stage for the active
+renderer. Pass both stages to `shader_data`, add the Direct3D vertex semantics or
+Metal layout when applicable, and pass the result to `Shader::create`. Effects
+with Blah's batch vertex layout can use `batch_shader_data` with a custom
+fragment stage, as DEFEND.EXE does for its recon feed.
+
+The build emits GLSL 330 (GLSL ES 300 for WebGL), SPIR-V, MSL, or DXBC for
+the enabled renderers. Direct3D builds use Slang's FXC downstream compiler.
+Use explicit SDL GPU bindings for SPIR-V resources and named uniforms for
+material values. The GLSL conversion supports Blah's named uniforms in
+simple constant buffers and pairs stage varyings by location.
+
 #### notes
  - Custom shaders use the source or binary format required by the selected renderer.
  - Only floatN/mat3x2/mat4x4 uniforms are supported.

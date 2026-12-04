@@ -6,6 +6,7 @@
 #include "blah_internal.h"
 #include "blah_platform.h"
 #include "blah_renderer.h"
+#include <blah_compiled_shader.h>
 #include <blah_common.h>
 #include <cstddef>
 #include <cstdio>
@@ -20,64 +21,6 @@
 #define RENDERER ((Renderer_D3D11 *) Internal::app_renderer())
 
 namespace Blah {
-	const char *d3d11_batch_shader =
-		""
-		"cbuffer constants : register(b0)\n"
-		"{\n"
-		"	row_major float4x4 u_matrix;\n"
-		"}\n"
-
-		"struct vs_in\n"
-		"{\n"
-		"	float2 position : POS;\n"
-		"	float2 texcoord : TEX;\n"
-		"	float4 color : COL;\n"
-		"	float4 mask : MASK;\n"
-		"};\n"
-
-		"struct vs_out\n"
-		"{\n"
-		"	float4 position : SV_POSITION;\n"
-		"	float2 texcoord : TEX;\n"
-		"	float4 color : COL;\n"
-		"	float4 mask : MASK;\n"
-		"};\n"
-
-		"Texture2D    u_texture : register(t0);\n"
-		"SamplerState u_texture_sampler : register(s0);\n"
-
-		"vs_out vs_main(vs_in input)\n"
-		"{\n"
-		"	vs_out output;\n"
-
-		"	output.position = mul(float4(input.position, 0.0f, 1.0f), "
-		"u_matrix);\n"
-		"	output.texcoord = input.texcoord;\n"
-		"	output.color = input.color;\n"
-		"	output.mask = input.mask;\n"
-
-		"	return output;\n"
-		"}\n"
-
-		"float4 ps_main(vs_out input) : SV_TARGET\n"
-		"{\n"
-		"	float4 color = u_texture.Sample(u_texture_sampler, "
-		"input.texcoord);\n"
-		"	return\n"
-		"		input.mask.x * color * input.color + \n"
-		"		input.mask.y * color.a * input.color + \n"
-		"		input.mask.z * input.color;\n"
-		"}\n";
-
-	const ShaderData d3d11_batch_shader_data = {d3d11_batch_shader,
-												d3d11_batch_shader,
-												{
-													{"POS", 0},
-													{"TEX", 0},
-													{"COL", 0},
-													{"MASK", 0},
-												}};
-
 	class D3D11_Shader;
 
 	class Renderer_D3D11 : public Renderer {
@@ -438,35 +381,29 @@ namespace Blah {
 		bool										valid = false;
 
 		D3D11_Shader(const ShaderData *data) {
-			UINT	  flags = D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_DEBUG;
-			ID3DBlob *error_blob = nullptr;
-			HRESULT	  hr;
-
-			// compile vertex shader
-			{
-				hr = D3DCompile(data->vertex.cstr(), data->vertex.length(),
-								nullptr, nullptr, nullptr, "vs_main", "vs_5_0",
-								flags, 0, &vertex_blob, &error_blob);
-
-				if (FAILED(hr)) {
-					Log::error("%s", (char *) error_blob->GetBufferPointer());
-					error_blob->Release();
-					return;
+			const auto load_stage = [](const Vector<u8> &bytecode, const String &source,
+									   const char *entry, const char *profile, ID3DBlob **blob) {
+				if (bytecode.size()) {
+					if (FAILED(D3DCreateBlob(bytecode.size(), blob)))
+						return false;
+					std::memcpy((*blob)->GetBufferPointer(), bytecode.data(), bytecode.size());
+					return true;
 				}
-			}
 
-			// compile fragment shader
-			{
-				hr = D3DCompile(data->fragment.cstr(), data->fragment.length(),
-								nullptr, nullptr, nullptr, "ps_main", "ps_5_0",
-								flags, 0, &fragment_blob, &error_blob);
-
-				if (FAILED(hr)) {
-					Log::error("%s", (char *) error_blob->GetBufferPointer());
-					error_blob->Release();
-					return;
+				ID3DBlob *errors = nullptr;
+				const auto result = D3DCompile(source.cstr(), source.length(), nullptr, nullptr,
+					nullptr, entry, profile, D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_DEBUG,
+					0, blob, &errors);
+				if (errors) {
+					if (FAILED(result))
+						Log::error("%s", static_cast<const char *>(errors->GetBufferPointer()));
+					errors->Release();
 				}
-			}
+				return SUCCEEDED(result);
+			};
+			if (!load_stage(data->dxbc_vertex, data->vertex, "vs_main", "vs_5_0", &vertex_blob) ||
+				!load_stage(data->dxbc_fragment, data->fragment, "ps_main", "ps_5_0", &fragment_blob))
+				return;
 
 			// create vertex shader
 			{
@@ -806,7 +743,7 @@ namespace Blah {
 		}
 
 		// create default sprite batch shader
-		default_batcher_shader = Shader::create(d3d11_batch_shader_data);
+		default_batcher_shader = Shader::create(CompiledShaders::batch_shader_data(info.type));
 
 		return true;
 	}

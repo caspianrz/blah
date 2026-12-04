@@ -352,6 +352,10 @@ namespace Blah {
 		// Metal uses MSL source in vertex and fragment, with these resource layouts.
 		MetalStage metal_vertex;
 		MetalStage metal_fragment;
+
+		// Optional precompiled Direct3D shader bytecode.
+		Vector<u8> dxbc_vertex;
+		Vector<u8> dxbc_fragment;
 	};
 
 	// A shader used during Rendering

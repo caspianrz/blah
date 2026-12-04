@@ -1,0 +1,37 @@
+file(READ "${INPUT}" shader)
+string(REPLACE "\r\n" "\n" shader "${shader}")
+
+# Slang emits Vulkan-style GLSL. Blah's GL backend uses loose uniforms,
+# and GLSL 330 / ES 300 link vertex outputs to fragment inputs by name.
+string(REGEX REPLACE "^#version [0-9]+\n" "" shader "${shader}")
+string(REGEX REPLACE "layout\\((row_major|column_major)\\) (uniform|buffer);\n" "" shader "${shader}")
+string(REGEX REPLACE "layout\\(binding = [0-9]+(, set = [0-9]+)?\\)[ \t\n]+" "" shader "${shader}")
+
+while(shader MATCHES "layout\\(std140\\) uniform [A-Za-z0-9_]+[ \t\n]*\\{([^}]*)\\}[ \t]*([A-Za-z0-9_]+);")
+    set(block "${CMAKE_MATCH_0}")
+    set(members "${CMAKE_MATCH_1}")
+    set(instance "${CMAKE_MATCH_2}")
+    string(REGEX REPLACE "([A-Za-z0-9_]+[ \t]+[A-Za-z0-9_]+[^;]*;)" "uniform \\1" members "${members}")
+    string(REPLACE "${block}" "${members}" shader "${shader}")
+    string(REPLACE "${instance}." "" shader "${shader}")
+endwhile()
+
+if(STAGE STREQUAL "vertex")
+    set(direction out)
+else()
+    set(direction in)
+endif()
+while(shader MATCHES "layout\\(location = ([0-9]+)\\)[ \t\n]+${direction} ([A-Za-z0-9_]+) ([A-Za-z0-9_]+);")
+    set(declaration "${CMAKE_MATCH_0}")
+    set(location "${CMAKE_MATCH_1}")
+    set(type "${CMAKE_MATCH_2}")
+    set(name "${CMAKE_MATCH_3}")
+    string(REPLACE "${declaration}" "${direction} ${type} ${name};" shader "${shader}")
+    string(REGEX REPLACE "(^|[^A-Za-z0-9_])${name}([^A-Za-z0-9_]|$)" "\\1blah_varying_${location}\\2" shader "${shader}")
+endwhile()
+
+set(precision "")
+if(VERSION STREQUAL "300 es")
+    set(precision "precision highp float;\nprecision highp int;\n")
+endif()
+file(WRITE "${OUTPUT}" "inline constexpr char ${NAME}[] = R\"BLAH_GLSL(#version ${VERSION}\n${precision}${shader})BLAH_GLSL\";\n")

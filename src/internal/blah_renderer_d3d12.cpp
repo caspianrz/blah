@@ -2,6 +2,7 @@
 
 #include "blah_platform.h"
 #include "blah_renderer.h"
+#include <blah_compiled_shader.h>
 
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
@@ -129,38 +130,6 @@ namespace Blah {
 			}
 			return D3D12_COMPARISON_FUNC_ALWAYS;
 		}
-
-		const char *batch_shader = R"(
-			cbuffer Constants : register(b0) { row_major float4x4 u_matrix; };
-			Texture2D u_texture : register(t0);
-			SamplerState u_texture_sampler : register(s0);
-
-			struct Vertex {
-				float2 position : POS;
-				float2 texcoord : TEX;
-				float4 color : COL;
-				float4 mask : MASK;
-			};
-			struct Varying {
-				float4 position : SV_Position;
-				float2 texcoord : TEX;
-				float4 color : COL;
-				float4 mask : MASK;
-			};
-			Varying vs_main(Vertex input) {
-				Varying output;
-				output.position = mul(float4(input.position, 0, 1), u_matrix);
-				output.texcoord = input.texcoord;
-				output.color = input.color;
-				output.mask = input.mask;
-				return output;
-			}
-			float4 ps_main(Varying input) : SV_Target {
-				float4 color = u_texture.Sample(u_texture_sampler, input.texcoord);
-				return (input.mask.x * color + input.mask.y * color.a + input.mask.z)
-					* input.color;
-			}
-		)";
 
 		struct Resource {
 			ComPtr<ID3D12Resource> object;
@@ -416,8 +385,7 @@ namespace Blah {
 		info.max_texture_size = D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION;
 		info.origin_bottom_left = false;
 
-		default_batcher_shader = Shader::create(
-			{batch_shader, batch_shader, {{"POS", 0}, {"TEX", 0}, {"COL", 0}, {"MASK", 0}}});
+		default_batcher_shader = Shader::create(CompiledShaders::batch_shader_data(info.type));
 		return static_cast<bool>(default_batcher_shader);
 	}
 
@@ -979,8 +947,14 @@ namespace Blah {
 	}
 
 	namespace {
-		bool compile_stage(const String &source, const char *entry, const char *profile,
-						   ComPtr<ID3DBlob> &blob) {
+		bool load_stage(const Vector<u8> &bytecode, const String &source, const char *entry,
+						const char *profile, ComPtr<ID3DBlob> &blob) {
+			if (bytecode.size()) {
+				if (!succeeded(D3DCreateBlob(bytecode.size(), &blob), "allocate shader bytecode"))
+					return false;
+				std::memcpy(blob->GetBufferPointer(), bytecode.data(), bytecode.size());
+				return true;
+			}
 			ComPtr<ID3DBlob> errors;
 			const auto hr =
 				D3DCompile(source.cstr(), source.length(), nullptr, nullptr, nullptr, entry,
@@ -1191,8 +1165,8 @@ namespace Blah {
 	ShaderRef Renderer_D3D12::create_shader(const ShaderData *data) {
 		ShaderRef result(new D3D12_Shader());
 		auto &shader = *static_cast<D3D12_Shader *>(result.get());
-		if (!compile_stage(data->vertex, "vs_main", "vs_5_1", shader.vertex) ||
-			!compile_stage(data->fragment, "ps_main", "ps_5_1", shader.fragment) ||
+		if (!load_stage(data->dxbc_vertex, data->vertex, "vs_main", "vs_5_1", shader.vertex) ||
+			!load_stage(data->dxbc_fragment, data->fragment, "ps_main", "ps_5_1", shader.fragment) ||
 			!reflect_stage(shader, shader.vertex.Get(), ShaderType::Vertex) ||
 			!reflect_stage(shader, shader.fragment.Get(), ShaderType::Fragment))
 			return {};
