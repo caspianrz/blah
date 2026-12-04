@@ -73,17 +73,20 @@ VertexFormat::VertexFormat(const StackVector<VertexAttribute, 16> &attr,
 
 ShaderRef Shader::create(const ShaderData &data) {
 	BLAH_ASSERT_RENDERER();
-	if (App::renderer().type == RendererType::Vulkan) {
+	const auto renderer = App::renderer().type;
+	if (renderer == RendererType::Vulkan) {
 		BLAH_ASSERT(data.spirv_vertex.size() > 0, "Must provide a SPIR-V Vertex Shader");
 		BLAH_ASSERT(data.spirv_fragment.size() > 0, "Must provide a SPIR-V Fragment Shader");
+	} else if (renderer == RendererType::D3D11 || renderer == RendererType::D3D12) {
+		BLAH_ASSERT(data.dxbc_vertex.size() > 0 || data.vertex.length() > 0,
+					"Must provide a Direct3D Vertex Shader");
+		BLAH_ASSERT(data.dxbc_fragment.size() > 0 || data.fragment.length() > 0,
+					"Must provide a Direct3D Fragment Shader");
+		BLAH_ASSERT(data.hlsl_attributes.size() > 0, "Direct3D shaders must have hlsl_attributes assigned");
 	} else {
 		BLAH_ASSERT(data.vertex.length() > 0, "Must provide a Vertex Shader");
 		BLAH_ASSERT(data.fragment.length() > 0, "Must provide a Fragment Shader");
 	}
-	BLAH_ASSERT(data.hlsl_attributes.size() > 0 ||
-					(App::renderer().type != RendererType::D3D11 &&
-					 App::renderer().type != RendererType::D3D12),
-				"Direct3D shaders must have hlsl_attributes assigned");
 
 	ShaderRef shader;
 

@@ -82,6 +82,39 @@ Use explicit SDL GPU bindings for SPIR-V resources and named uniforms for
 material values. The GLSL conversion supports Blah's named uniforms in
 simple constant buffers and pairs stage varyings by location.
 
+#### Post-processing
+
+Create a `PostProcess` and your effect materials while the app is running.
+During rendering, use `capture()` to acquire a reusable target at the drawable
+size. Draw your scene into it, then apply one or more passes before drawing
+any UI that should stay sharp.
+
+```cpp
+// Keep these objects between frames. Create the material in on_startup.
+Blah::PostProcess post;
+Blah::MaterialRef grayscale = Blah::PostProcess::grayscale(0.75f);
+
+// In on_render, after filling scene_batch with the scene:
+if (auto scene = post.capture()) {
+    scene->clear();
+    scene_batch.render(scene);
+    post.render(scene->texture(0), {grayscale});
+}
+```
+
+Pass a third argument to render into another target. An empty pass list copies
+the scene. Multiple passes run in order using two reusable intermediate targets
+at the source resolution. The final pass fills the destination. Use
+`post.sampler` to choose the filter and wrap mode.
+
+For custom effects, compile a Slang fragment stage with
+`blah_compile_shader`, then use `Blah::CompiledShaders::batch_shader_data` to
+pair it with the batch vertex shader. Take the scene UV from `TEXCOORD0` and
+sample `u_texture` using `u_texture_sampler`. The built-in
+[grayscale shader](shaders/post_grayscale.slang) uses
+[the shared batch texture declarations](shaders/batch_texture.slangh).
+Attach any extra Metal uniform layouts to `ShaderData` when creating the material.
+
 #### notes
  - Custom shaders use the source or binary format required by the selected renderer.
  - Only floatN/mat3x2/mat4x4 uniforms are supported.

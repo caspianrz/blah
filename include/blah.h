@@ -14,6 +14,7 @@
 #include "blah_image.h"
 #include "blah_input.h"
 #include "blah_packer.h"
+#include "blah_post_process.h"
 #include "blah_spatial.h"
 #include "blah_spritefont.h"
 #include "blah_stackvector.h"
