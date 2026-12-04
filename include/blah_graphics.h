@@ -28,6 +28,7 @@ namespace Blah {
 		D3D11,
 		D3D12,
 		Vulkan,
+		Metal,
 	};
 
 	// Renderer Information
@@ -318,6 +319,23 @@ namespace Blah {
 			int semantic_index = 0;
 		};
 
+		struct MetalUniform {
+			String name;
+			UniformType type = UniformType::None;
+			int array_length = 1;
+		};
+
+		struct MetalStage {
+			// Defaults to vertex_main or fragment_main when empty.
+			String entrypoint;
+
+			// Texture names in binding order. Each has a matching sampler.
+			Vector<String> textures;
+
+			// Buffer bindings in order, with members in MSL declaration order.
+			Vector<Vector<MetalUniform>> uniform_buffers;
+		};
+
 		// Vertex Shader Program data
 		String vertex;
 
@@ -330,6 +348,10 @@ namespace Blah {
 		// Vulkan shader modules as SPIR-V words with a main entry point.
 		Vector<u32> spirv_vertex;
 		Vector<u32> spirv_fragment;
+
+		// Metal uses MSL source in vertex and fragment, with these resource layouts.
+		MetalStage metal_vertex;
+		MetalStage metal_fragment;
 	};
 
 	// A shader used during Rendering

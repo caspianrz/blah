@@ -72,6 +72,7 @@ namespace Blah {
 		static Renderer *try_make_d3d11();
 		static Renderer *try_make_d3d12();
 		static Renderer *try_make_vulkan();
+		static Renderer *try_make_metal();
 
 	  public:
 		static Renderer *try_make_renderer(RendererType type) {
@@ -86,6 +87,8 @@ namespace Blah {
 					return try_make_d3d12();
 				case RendererType::Vulkan:
 					return try_make_vulkan();
+				case RendererType::Metal:
+					return try_make_metal();
 			}
 
 			return nullptr;
@@ -96,6 +99,8 @@ namespace Blah {
 			return RendererType::D3D11;
 #elif defined(BLAH_RENDERER_D3D12) && defined(_WIN32)
 			return RendererType::D3D12;
+#elif defined(BLAH_RENDERER_METAL) && !defined(BLAH_RENDERER_OPENGL)
+			return RendererType::Metal;
 #elif defined(BLAH_RENDERER_VULKAN) && !defined(BLAH_RENDERER_OPENGL)
 			return RendererType::Vulkan;
 #else

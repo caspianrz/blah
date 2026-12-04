@@ -27,6 +27,7 @@ add_library(blah
 	src/internal/blah_renderer_d3d11.cpp
 	src/internal/blah_renderer_d3d12.cpp
 	src/internal/blah_renderer_vulkan.cpp
+	src/internal/blah_renderer_metal.cpp
 	src/internal/blah_platform.cpp
 )
 
@@ -42,6 +43,9 @@ target_include_directories(blah
 # Platform Variables
 option(BLAH_RENDERER_OPENGL "Make OpenGL Renderer available" ON)
 option(BLAH_RENDERER_VULKAN "Make Vulkan Renderer available" OFF)
+if (APPLE)
+	option(BLAH_RENDERER_METAL "Make Metal Renderer available" OFF)
+endif()
 if (WIN32)
 	option(BLAH_RENDERER_D3D11 "Make D3D11 Renderer available" ON)
 	option(BLAH_RENDERER_D3D12 "Make D3D12 Renderer available" OFF)
@@ -75,6 +79,13 @@ endif()
 
 if (BLAH_RENDERER_D3D11 OR BLAH_RENDERER_D3D12)
 	set(LIBS ${LIBS} D3Dcompiler.lib)
+endif()
+
+if (BLAH_RENDERER_METAL)
+	if (NOT APPLE OR EMSCRIPTEN)
+		message(FATAL_ERROR "The Metal renderer requires a native Apple platform")
+	endif()
+	target_compile_definitions(blah PRIVATE BLAH_RENDERER_METAL)
 endif()
 
 if (BLAH_RENDERER_VULKAN)

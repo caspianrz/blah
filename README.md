@@ -47,13 +47,14 @@ int main()
 | [D3D11](src/internal/blah_renderer_d3d11.cpp) | `-DBLAH_RENDERER_D3D11=ON` | `config.renderer_type = RendererType::D3D11;` |
 | [D3D12](src/internal/blah_renderer_d3d12.cpp) | `-DBLAH_RENDERER_D3D12=ON` | `config.renderer_type = RendererType::D3D12;` |
 | [Vulkan](src/internal/blah_renderer_vulkan.cpp) | `-DBLAH_RENDERER_VULKAN=ON` | `config.renderer_type = RendererType::Vulkan;` |
+| [Metal](src/internal/blah_renderer_metal.cpp) | `-DBLAH_RENDERER_METAL=ON` | `config.renderer_type = RendererType::Metal;` |
 
-`RendererType::None` lets Blah choose the backend. On Windows it prefers D3D11, then D3D12, when enabled. Otherwise it selects OpenGL, or Vulkan when OpenGL is disabled and Vulkan is enabled. D3D12 is opt-in and requires Windows 10 or later.
+`RendererType::None` lets Blah choose the backend. On Windows it prefers D3D11, then D3D12, when enabled. Otherwise it prefers OpenGL, then Metal, then Vulkan, among the enabled backends. D3D12 is opt-in and requires Windows 10 or later. Metal is opt-in and requires an SDL3 build with the Metal GPU driver on an Apple platform.
 
 Additional renderers can be added by implementing the [renderer interface](src/internal/blah_renderer.h).
 
 #### notes
- - There's no Shader abstraction, so you need to swap between GLSL/HLSL depending on the Renderer.
+ - Custom shaders use the source or binary format required by the selected renderer.
  - Only floatN/mat3x2/mat4x4 uniforms are supported.
  - No threaded rendering, so it will explode if you try that.
 
@@ -73,13 +74,43 @@ A combined `sampler2D image` maps to the material texture `image` and sampler
 including fixed-length arrays. CPU texture upload and readback support color
 formats. Depth/stencil textures support attachments and clears.
 
+#### Metal shaders
+
+Metal uses SDL3's Metal GPU driver and includes a built-in batch shader.
+For custom shaders, put MSL source in `ShaderData::vertex` and
+`ShaderData::fragment`. The default entry points are `vertex_main` and
+`fragment_main`. Set `metal_vertex.entrypoint` or `metal_fragment.entrypoint`
+to use a different function name. Declare vertex inputs with `[[stage_in]]`
+and match each `[[attribute(n)]]` to its Blah vertex attribute index.
+
+For each stage, list the material texture names in `metal_vertex.textures` or
+`metal_fragment.textures` in consecutive binding order starting at 0. Pair
+`[[texture(n)]]` with `[[sampler(n)]]`. A texture named `image` gets the
+material sampler name `image_sampler`.
+
+List each uniform buffer in `metal_vertex.uniform_buffers` or
+`metal_fragment.uniform_buffers` in consecutive `[[buffer(n)]]` order
+starting at 0. Within a buffer, list each member's name, Blah uniform type,
+and optional array length in MSL declaration order. Use ordinary MSL float,
+vector, and column-major matrix types and fixed-length arrays. Blah calculates
+their offsets using standard MSL alignment. For example, a buffer containing
+only a `float4x4 transform` can be described with this declaration:
+
+```cpp
+data.metal_vertex.uniform_buffers.expand()->push_back({"transform", UniformType::Mat4x4});
+```
+
+Metal supports up to 16 sampled texture and sampler pairs
+and four uniform buffers per stage. CPU texture upload and readback support color
+formats. Depth/stencil textures support attachments and clears.
+
 #### Emscripten
 
 Use an activated current Emscripten SDK with the SDL3 port (`-sUSE_SDL=3`).
 Configure your application with `emcmake cmake`, then build with `cmake --build`.
 Linking `blah` propagates the SDL3 compile/link flags, WebGL 2 requirement, GL
 function lookup support, and memory growth setting. The web build defines
-`BLAH_NO_THREADING` and requires `BLAH_RENDERER_OPENGL=ON` and the Direct3D and Vulkan backends disabled.
+`BLAH_NO_THREADING` and requires `BLAH_RENDERER_OPENGL=ON` and the Direct3D, Vulkan, and Metal backends disabled.
 
 The application owns the HTML shell and asset preloading; set its executable
 suffix to `.html`, provide a canvas through `Module.canvas`, and use
