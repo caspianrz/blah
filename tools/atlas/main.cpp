@@ -374,11 +374,18 @@ namespace {
 				previous.value("stage", stage_id) != stage_id)
 				throw std::runtime_error(
 					"Atlas cache belongs to another staging directory");
-		} else if (fs::exists(stage) && !fs::is_empty(stage)) {
-			throw std::runtime_error(
-				"Atlas staging directory must be empty on the first run: " +
-				stage.string());
 		} else {
+			if (fs::exists(stage)) {
+				for (const auto &entry: fs::directory_iterator(stage)) {
+					// MSBuild creates the manifest's parent before running the packer.
+					if (entry.path().filename() != "atlases" ||
+						!fs::is_directory(entry.symlink_status()) ||
+						!fs::is_empty(entry.path()))
+						throw std::runtime_error(
+							"Atlas staging directory must be empty on the first run: " +
+							stage.string());
+				}
+			}
 			// Claim the dedicated staging directory before the first page is
 			// written.
 			write_json(cache_path, {{"stage", stage_id}});
