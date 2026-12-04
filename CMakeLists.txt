@@ -25,6 +25,8 @@ add_library(blah
 	src/blah_audio.cpp
 	src/internal/blah_renderer_opengl.cpp
 	src/internal/blah_renderer_d3d11.cpp
+	src/internal/blah_renderer_d3d12.cpp
+	src/internal/blah_renderer_vulkan.cpp
 	src/internal/blah_platform.cpp
 )
 
@@ -39,8 +41,10 @@ target_include_directories(blah
 
 # Platform Variables
 option(BLAH_RENDERER_OPENGL "Make OpenGL Renderer available" ON)
+option(BLAH_RENDERER_VULKAN "Make Vulkan Renderer available" OFF)
 if (WIN32)
 	option(BLAH_RENDERER_D3D11 "Make D3D11 Renderer available" ON)
+	option(BLAH_RENDERER_D3D12 "Make D3D12 Renderer available" OFF)
 endif()
 option(BLAH_NO_FUNCTIONAL "Don't use std::function" OFF)
 option(BLAH_NO_SHARED_PTR "Don't use std::shared_ptr for Resources" OFF)
@@ -57,7 +61,37 @@ endif()
 # use the D3D11 Renderer Backend
 if (BLAH_RENDERER_D3D11)
 	add_compile_definitions(BLAH_RENDERER_D3D11)
-	set(LIBS ${LIBS} d3d11.lib dxguid.lib D3Dcompiler.lib)
+	set(LIBS ${LIBS} d3d11.lib dxguid.lib)
+endif()
+
+# use the D3D12 Renderer Backend
+if (BLAH_RENDERER_D3D12)
+	if (NOT WIN32)
+		message(FATAL_ERROR "The D3D12 renderer requires Windows")
+	endif()
+	add_compile_definitions(BLAH_RENDERER_D3D12)
+	set(LIBS ${LIBS} d3d12.lib dxgi.lib)
+endif()
+
+if (BLAH_RENDERER_D3D11 OR BLAH_RENDERER_D3D12)
+	set(LIBS ${LIBS} D3Dcompiler.lib)
+endif()
+
+if (BLAH_RENDERER_VULKAN)
+	if (EMSCRIPTEN)
+		message(FATAL_ERROR "The Vulkan renderer requires native SDL3")
+	endif()
+
+	include(FetchContent)
+	FetchContent_Declare(spirv_reflect
+		GIT_REPOSITORY https://github.com/KhronosGroup/SPIRV-Reflect.git
+		GIT_TAG c637858562fbce1b6f5dc7ca48d4e8a5bd117b70
+	)
+	set(SPIRV_REFLECT_EXECUTABLE OFF)
+	set(SPIRV_REFLECT_STATIC_LIB ON)
+	FetchContent_MakeAvailable(spirv_reflect)
+	add_compile_definitions(BLAH_RENDERER_VULKAN)
+	set(LIBS ${LIBS} spirv-reflect-static)
 endif()
 
 # Emscripten provides SDL3 as a port. Usage requirements must reach the

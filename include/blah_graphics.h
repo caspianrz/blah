@@ -26,6 +26,8 @@ namespace Blah {
 		None = -1,
 		OpenGL,
 		D3D11,
+		D3D12,
+		Vulkan,
 	};
 
 	// Renderer Information
@@ -322,8 +324,12 @@ namespace Blah {
 		// Fragment Shader Program data
 		String fragment;
 
-		// HLSL Attributes - required for D3D11
+		// HLSL Attributes - required for Direct3D
 		StackVector<HLSL_Attribute, 16> hlsl_attributes;
+
+		// Vulkan shader modules as SPIR-V words with a main entry point.
+		Vector<u32> spirv_vertex;
+		Vector<u32> spirv_fragment;
 	};
 
 	// A shader used during Rendering

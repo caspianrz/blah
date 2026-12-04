@@ -70,6 +70,8 @@ namespace Blah {
 	  private:
 		static Renderer *try_make_opengl();
 		static Renderer *try_make_d3d11();
+		static Renderer *try_make_d3d12();
+		static Renderer *try_make_vulkan();
 
 	  public:
 		static Renderer *try_make_renderer(RendererType type) {
@@ -80,6 +82,10 @@ namespace Blah {
 					return try_make_opengl();
 				case RendererType::D3D11:
 					return try_make_d3d11();
+				case RendererType::D3D12:
+					return try_make_d3d12();
+				case RendererType::Vulkan:
+					return try_make_vulkan();
 			}
 
 			return nullptr;
@@ -88,6 +94,10 @@ namespace Blah {
 		static RendererType default_type() {
 #if defined(BLAH_RENDERER_D3D11) && defined(_WIN32)
 			return RendererType::D3D11;
+#elif defined(BLAH_RENDERER_D3D12) && defined(_WIN32)
+			return RendererType::D3D12;
+#elif defined(BLAH_RENDERER_VULKAN) && !defined(BLAH_RENDERER_OPENGL)
+			return RendererType::Vulkan;
 #else
 			return RendererType::OpenGL;
 #endif
