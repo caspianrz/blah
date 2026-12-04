@@ -42,9 +42,9 @@ target_include_directories(blah
 
 # Platform Variables
 option(BLAH_RENDERER_OPENGL "Make OpenGL Renderer available" ON)
-option(BLAH_RENDERER_VULKAN "Make Vulkan Renderer available" OFF)
+option(BLAH_RENDERER_VULKAN "Make Vulkan Renderer available" ON)
 if (APPLE)
-	option(BLAH_RENDERER_METAL "Make Metal Renderer available" OFF)
+	option(BLAH_RENDERER_METAL "Make Metal Renderer available" ON)
 endif()
 if (WIN32)
 	option(BLAH_RENDERER_D3D11 "Make D3D11 Renderer available" ON)
