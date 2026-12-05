@@ -1,3 +1,4 @@
+#include "internal/blah_atlas_hash.h"
 #include <blah_app.h>
 #include <blah_sprite_asset.h>
 #include <nlohmann/json.hpp>
@@ -14,6 +15,7 @@ namespace Blah {
 		using Clock					   = std::chrono::steady_clock;
 		namespace fs				   = std::filesystem;
 		constexpr auto atlas_directory = "assets/atlases/";
+		constexpr auto mounted_atlas_directory = "__generated.atlases.";
 
 		struct LoadTimer {
 			double			 &total;
@@ -30,6 +32,20 @@ namespace Blah {
 			if (!file)
 				throw std::runtime_error("Missing atlas metadata: " + path);
 			return Json::parse(file);
+		}
+
+		Color color(const Json &value) {
+			const auto rgba = value.get<std::array<u8, 4>>();
+			return Color(rgba[0], rgba[1], rgba[2], rgba[3]);
+		}
+
+		void read_userdata(Aseprite::UserData &out, const Json &value) {
+			const auto data = value.find("userdata");
+			if (data != value.end()) {
+				out.text =
+					data->at("text").get_ref<const std::string &>().c_str();
+				out.color = color(data->at("color"));
+			}
 		}
 
 		Recti rect(const Json &value) {
@@ -72,6 +88,8 @@ namespace Blah {
 			Json				 assets;
 			CachedTexture		 texture;
 			std::weak_ptr<Image> pixels;
+			std::shared_ptr<Image> validated_pixels;
+			std::string			   encoded;
 		};
 	} // namespace
 
@@ -125,15 +143,17 @@ namespace Blah {
 				std::string(atlas_directory) + "generation.json";
 			if (fs::exists(timing))
 				generation_ms = read_json(timing).at("milliseconds");
-			pages			 = std::move(parsed_pages);
+			pages.merge(parsed_pages);
 			manifest		 = std::move(index["assets"]);
 			manifest_checked = true;
 		}
 
-		void packed(SpriteAsset &asset, const std::string &id,
-					const Json &listing) {
+		void packed(
+			SpriteAsset &asset, const std::string &id, const Json &listing,
+			const std::map<std::string, std::shared_ptr<Page>> &atlas_pages) {
+			const Json *first = nullptr;
 			for (const auto &name: listing.at("pages")) {
-				auto page = pages.at(name.get<std::string>());
+				auto page = atlas_pages.at(name.get<std::string>());
 				if (page->assets.is_null()) {
 					auto metadata = read_json(page->metadata);
 					if (metadata.at("version") != 1 ||
@@ -151,9 +171,12 @@ namespace Blah {
 				if (width <= 0 || height <= 0 || count <= 0 || count > 65535)
 					throw std::runtime_error(
 						"Invalid sprite dimensions or frame count");
-				if (asset.m_frames.empty()) {
-					data.mode = static_cast<Aseprite::Modes>(
-						source.at("mode").get<int>());
+				if (!first) {
+					first		   = &source;
+					const int mode = source.at("mode");
+					if (mode != 1 && mode != 2 && mode != 4)
+						throw std::runtime_error("Invalid sprite color mode");
+					data.mode	= static_cast<Aseprite::Modes>(mode);
 					data.width	= width;
 					data.height = height;
 					data.frames.resize(count);
@@ -173,10 +196,8 @@ namespace Blah {
 							throw std::runtime_error("Invalid animation tag");
 						tag.loops =
 							static_cast<Aseprite::LoopDirections>(direction);
-						const auto color =
-							value.at("color").get<std::array<u8, 4>>();
-						tag.color =
-							Color(color[0], color[1], color[2], color[3]);
+						tag.color = color(value.at("color"));
+						read_userdata(tag.userdata, value);
 					}
 					for (const auto &value: source.at("slices")) {
 						data.slices.emplace_back();
@@ -199,9 +220,13 @@ namespace Blah {
 						}
 						if ((slice.has_center = !value.at("center").is_null()))
 							slice.center = rect(value.at("center"));
+						read_userdata(slice.userdata, value);
 					}
 				} else if (data.width != width || data.height != height ||
-						   data.frames.size() != count) {
+						   data.frames.size() != count ||
+						   source.at("mode") != first->at("mode") ||
+						   source.at("tags") != first->at("tags") ||
+						   source.at("slices") != first->at("slices")) {
 					throw std::runtime_error(
 						"Inconsistent sprite metadata across pages");
 				}
@@ -209,7 +234,11 @@ namespace Blah {
 					const int  index	= value.at("index"),
 							   duration = value.at("duration_ms");
 					const auto region	= rect(value.at("rect"));
-					if (index < 0 || index >= count || duration < 0 ||
+					const std::array<int, 2> zero{};
+					if (value.at("origin").get<std::array<int, 2>>() != zero ||
+						value.at("trim_offset").get<std::array<int, 2>>() !=
+							zero ||
+						index < 0 || index >= count || duration < 0 ||
 						duration > 65535 || region.w != width ||
 						region.h != height || value.at("page") != name ||
 						!inside(region, page->stats.width,
@@ -230,9 +259,91 @@ namespace Blah {
 			asset.m_data.m_valid = true;
 		}
 
+		void prune_pages() {
+			for (auto it = pages.begin(); it != pages.end();) {
+				if (!it->second->encoded.empty() &&
+					it->second.use_count() == 1 &&
+					it->second->texture.expired())
+					it = pages.erase(it);
+				else
+					++it;
+			}
+		}
+
+		std::shared_ptr<Page> mounted_page(const VirtualFileSystem::File &file,
+										   const std::string			 &key,
+										   const std::string &page_id,
+										   const Json &descriptor, int width,
+										   int height) {
+			const auto existing = pages.find(key);
+			if (file.immutable() && existing != pages.end())
+				return existing->second;
+
+			auto read_page_file = [&](const char *field, const char *suffix,
+									  size_t limit) {
+				const auto filename = page_id + suffix;
+				if (descriptor.at(field) != filename)
+					throw std::runtime_error("Invalid atlas page filename");
+				const auto resource = file.resolve_sibling(
+					std::string(mounted_atlas_directory) + filename);
+				if (!resource)
+					throw std::runtime_error("Missing atlas resource " +
+											 filename);
+				return resource.read_text(limit);
+			};
+			const auto metadata =
+				read_page_file("metadata", ".json", 32 * 1024 * 1024);
+			auto encoded = read_page_file("texture", ".png", 80 * 1024 * 1024);
+			if (descriptor.at("metadata_hash") != atlas_hash(metadata) ||
+				descriptor.at("texture_hash") != atlas_hash(encoded))
+				throw std::runtime_error(
+					"Atlas page differs from its manifest");
+			if (existing != pages.end())
+				return existing->second;
+
+			auto document = Json::parse(metadata);
+			if (document.at("version") != 1 || document.at("page") != page_id ||
+				!document.at("assets").is_object())
+				throw std::runtime_error("Invalid atlas page metadata");
+			const auto png_dimension = [&](size_t offset) {
+				uint32_t value = 0;
+				for (size_t i = offset; i < offset + 4; ++i)
+					value =
+						(value << 8) | static_cast<unsigned char>(encoded[i]);
+				return value;
+			};
+			if (encoded.size() < 24 ||
+				encoded.compare(0, 8, "\x89PNG\r\n\x1a\n") ||
+				encoded.compare(12, 4, "IHDR") ||
+				png_dimension(16) != static_cast<uint32_t>(width) ||
+				png_dimension(20) != static_cast<uint32_t>(height))
+				throw std::runtime_error("Invalid atlas PNG header");
+
+			auto page			   = std::make_shared<Page>();
+			page->stats			   = {page_id.c_str(), width, height,
+									  descriptor.at("occupancy_percent")};
+			page->assets		   = std::move(document["assets"]);
+			page->encoded		   = std::move(encoded);
+			page->validated_pixels = pixels(*page);
+			if (!page->validated_pixels->pixels ||
+				page->validated_pixels->width != width ||
+				page->validated_pixels->height != height)
+				throw std::runtime_error("Invalid atlas PNG");
+			pages.emplace(key, page);
+			return page;
+		}
+
 		std::shared_ptr<Image> pixels(Page &page) {
 			if (auto cached = page.pixels.lock())
 				return cached;
+			if (!page.encoded.empty()) {
+				MemoryStream stream(
+					reinterpret_cast<const u8 *>(page.encoded.data()),
+					page.encoded.size());
+				auto image	= std::make_shared<Image>(stream);
+				page.pixels = image;
+				return image;
+			}
 			LoadTimer			  timer{loading_ms};
 			std::ifstream		  input(page.png, std::ios::binary);
 			const std::vector<u8> bytes((std::istreambuf_iterator<char>(input)),
@@ -280,7 +391,7 @@ namespace Blah {
 				bundled ? cache.manifest.find(id) : cache.manifest.end();
 			if (entry != cache.manifest.end() &&
 				!entry->contains("standalone")) {
-				cache.packed(*asset, id, *entry);
+				cache.packed(*asset, id, *entry, cache.pages);
 			} else {
 				const auto standalone =
 					entry == cache.manifest.end()
@@ -310,6 +421,62 @@ namespace Blah {
 		}
 		cache.assets[normalized] = asset;
 		return asset;
+	}
+
+	std::shared_ptr<SpriteAsset>
+	SpriteAsset::load_atlas(const VirtualFileSystem::File &file,
+							std::string_view original, std::string &revision) {
+		const auto manifest = file.resolve_sibling(
+			std::string(mounted_atlas_directory) + "manifest.json");
+		if (!manifest)
+			return {};
+
+		auto	 &cache = store();
+		LoadTimer timer{cache.loading_ms};
+		try {
+			const auto index =
+				Json::parse(manifest.read_text(32 * 1024 * 1024));
+			if (index.at("version") != 1)
+				throw std::runtime_error("Unsupported atlas manifest version");
+			const auto &id	   = file.metadata().path;
+			const auto &assets = index.at("assets");
+			const auto	entry  = assets.find(id);
+			if (entry == assets.end() || entry->contains("standalone") ||
+				entry->at("source_hash") != atlas_hash(original))
+				return {};
+			cache.prune_pages();
+
+			std::map<std::string, std::shared_ptr<Page>> pages;
+			for (const auto &name: entry->at("pages")) {
+				const auto page_id = name.get<std::string>();
+				if (page_id.empty() ||
+					page_id.find_first_not_of(
+						"abcdefghijklmnopqrstuvwxyz0123456789_-") !=
+						std::string::npos)
+					throw std::runtime_error("Invalid atlas page identifier");
+
+				const auto &descriptor = index.at("pages").at(page_id);
+				const int	w		   = descriptor.at("width"),
+							h		   = descriptor.at("height");
+				if (w <= 0 || w > 4096 || h <= 0 || h > 4096)
+					throw std::runtime_error("Invalid atlas page dimensions");
+				if (App::is_running() && App::renderer().max_texture_size > 0 &&
+					std::max(w, h) > App::renderer().max_texture_size)
+					return {};
+				const auto key = ":" + std::to_string(file.mount_id()) + "/" +
+								 page_id + "/" + descriptor.dump();
+				pages.emplace(page_id, cache.mounted_page(file, key, page_id,
+														  descriptor, w, h));
+				revision += key;
+			}
+			auto asset = std::shared_ptr<SpriteAsset>(new SpriteAsset);
+			cache.packed(*asset, id, *entry, pages);
+			return asset;
+		} catch (const std::exception &error) {
+			Log::warn("Atlas for %s: %s", file.metadata().path.c_str(),
+					  error.what());
+			return {};
+		}
 	}
 
 	std::shared_ptr<SpriteAsset> SpriteAsset::load(Stream &stream, Aseprite::Limits limits) {
@@ -380,6 +547,7 @@ namespace Blah {
 						if (source.texture)
 							source.texture->m_atlas_page = true;
 						source.page->texture = source.texture;
+						source.page->validated_pixels.reset();
 					}
 				}
 			} else if (m_path.empty()) {
@@ -409,6 +577,7 @@ namespace Blah {
 	SpriteAssetStats SpriteAsset::diagnostics() {
 		auto			&cache = store();
 		SpriteAssetStats stats;
+		cache.prune_pages();
 		stats.generation_ms = cache.generation_ms;
 		stats.loading_ms	= cache.loading_ms;
 		for (const auto &[id, page]: cache.pages) {
@@ -440,6 +609,7 @@ namespace Blah {
 			auto &cache = store();
 			for (auto &[id, page]: cache.pages)
 				page->texture.trim();
+			cache.prune_pages();
 			for (auto entry = cache.standalone_textures.begin();
 				 entry != cache.standalone_textures.end();) {
 				if (entry->second.expired())

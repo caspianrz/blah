@@ -1,7 +1,7 @@
 # Virtual assets in Blah
 
-A virtual identifier has the form `@namespace/relative.identifier.ext`. An
-index maps `ui/icons/settings.aseprite` to `ui.icons.settings.aseprite` and
+A virtual identifier has the form `@namespace/relative.identifier.ext`.
+`@namespace.relative.identifier.ext` also resolves to the same entry. An index maps `ui/icons/settings.aseprite` to `ui.icons.settings.aseprite` and
 records the original path. Identifiers use case-sensitive UTF-8 byte comparisons
 on every platform. A literal dot stays a dot, so indexing both
 `ui/icons/settings.aseprite` and `ui/icons.settings.aseprite` reports a
@@ -60,8 +60,8 @@ options that affect the decoded result in the key. `clear_cache` releases the
 manager's cache ownership and allows physical paths to reload. Existing handles
 retain their objects. Existing physical-path asset APIs still work, and the
 manager also accepts physical paths. Built-in stream loaders cover fonts, audio,
-textures, and Aseprite files. Builds enabling Blah's atlas feature also provide
-`ResourceLoader<SpriteAsset>` for standalone Aseprite streams.
+textures, and Aseprite files. Atlas-enabled builds also provide
+`ResourceLoader<SpriteAsset>` and the atlas policies described below.
 
 Construct and use the manager on the graphics thread for GPU-backed loads.
 In threaded builds, `load_async(path)` reads bytes on a worker; poll or wait
@@ -137,6 +137,97 @@ Cross-builds build a separate host executable, or use one supplied through
 at `/archive-name.pak` by default. Override the virtual runtime location
 with `WEB_PATH` and distribute the generated Emscripten data file with the
 application. Set `BLAH_RESOURCE_TESTS=ON` for the native regression suite.
+
+## Texture atlases
+
+Set `BLAH_ATLAS_JSON_INCLUDE_DIR` at CMake configure time to the directory
+containing your existing `nlohmann/json.hpp` header. This enables atlas loading
+in Blah and atlas generation in the host PAK tool. Standalone tools configured
+from `tools/pak` accept the same option. If supplying `BLAH_HOST_PAK_TOOL`,
+build that executable with atlas support too.
+
+Add an `atlas = "atlas.json"` field to the existing `[[package]]` table.
+The filename is relative to that TOML file. Alternatively, pass
+`ATLAS_CONFIG` to `blah_add_resource_package` or `--atlas` to `blah-pak pack`.
+For example:
+
+```json
+{
+  "max_size": 4096,
+  "padding": 2,
+  "extrude": 1,
+  "exclude_patterns": ["palette-swapped/**", "runtime-editable/**"],
+  "groups": [
+    {"name": "ui", "include": ["ui/**/*.aseprite"], "max_size": 2048},
+    {"name": "environment", "include": ["environment/**/*.aseprite"]}
+  ]
+}
+```
+
+Group order determines which group receives a matching sprite. Unmatched and
+excluded sprites remain original resources. Atlas patterns use the same
+case-sensitive glob syntax as package filters. The size limit is 2048 by
+default and can be set to 2048 or 4096 globally or per group. Pages are
+automatically split and cropped to the smallest power-of-two square that
+contains their allocated frames. Padding defaults to two pixels and edge
+extrusion to one pixel. Set `"enabled": false` to disable page generation.
+
+The packer scans the package's configured source directories and generates
+pages only for eligible Aseprite entries. Aseprite files stay byte-identical
+in the PAK, including files used by an atlas. Indexed sprites and assets that
+exceed atlas or decoder limits stay original and are reported by the packer.
+Atlas pages use full frame canvases and retain frame durations, tags, slices,
+pivots, and nine-slice centers. Use an original resource when you need access
+to source layers, cels, or palettes.
+
+The `__generated/atlases/` directory in the archive contains
+`manifest.json`, along with PNG and JSON files such as `ui_0.png` and
+`ui_0.json`. These are regular PAK entries accessible through the VFS.
+Source paths that collide with the reserved `__generated` namespace are
+rejected. The archive uses the existing version 1 PAK format and version 1
+atlas metadata, with fingerprints added for source and page validation.
+
+```cpp
+using Blah::AtlasPolicy;
+using Blah::SpriteAsset;
+auto sprite = resources.load<SpriteAsset>("@assets/ui.button.aseprite");
+auto original = resources.load<SpriteAsset>(
+    "@assets/ui.button.aseprite", AtlasPolicy::OriginalOnly);
+auto packed = resources.load<SpriteAsset>(
+    "@assets/ui.button.aseprite", AtlasPolicy::RequireAtlas);
+```
+
+- `PreferAtlas` is the default for `SpriteAsset`. Missing, stale, invalid, or
+  incompatible atlas data falls back to the original sprite.
+- `OriginalOnly` exposes the Aseprite source data and uses standalone textures.
+  Use it for sprites with custom sampling, editable texture data, or layer and
+  palette workflows. `load<Aseprite>` also provides direct source access.
+- `RequireAtlas` returns an empty handle when the selected mount lacks a
+  usable atlas representation. Loading policies have separate cache entries.
+
+`SpriteAsset::subtexture` and `AnimationClip2D::from_aseprite` use the shared
+page texture. Blah batches atlas pages with nearest-neighbor filtering and
+clamped sampling. GPU uploads occur on first use, once per page, and subtexture
+handles retain the texture. `SpriteAsset::diagnostics()` reports shared page
+memory once.
+
+CMake runs the host PAK tool after asset changes. The tool builds pages and
+metadata in the build tree next to the archive, with a fingerprint cache per
+group. The package depfile follows source directories, files, atlas
+configuration, and generated entries. Distribution consumes the completed
+archive. The packer removes stale pages, regenerates changed groups, and
+publishes the finished PAK atomically. Set `BLAH_RESOURCE_GPU_TESTS=ON` along
+with `BLAH_RESOURCE_TESTS=ON` to test GPU sharing on a machine with a renderer.
+
+Mount a source directory for development without generating atlases. To use
+atlases with a directory provider, mount a directory that also contains the
+generated entries, such as an extracted archive. Refresh the directory mount
+on the manager thread after publishing a new generation to make added or
+removed paths visible. A source edit invalidates its mapping by content. The
+manifest is published after the pages, and the loader checks page fingerprints
+before accepting the generation. Existing sprite and subtexture handles retain
+the data they loaded. Remount a replaced PAK to publish it to the manager.
+
 
 ## PAK v1 binary format
 

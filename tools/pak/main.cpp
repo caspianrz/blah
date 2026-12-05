@@ -1,10 +1,21 @@
+#include "internal/blah_asset_glob.h"
 #include "internal/blah_pak.h"
+#ifdef BLAH_PAK_ATLASES
+#include "package_atlas.h"
+#endif
 
 #include <chrono>
 #include <iostream>
 #include <limits>
+#include <optional>
 #include <set>
 #include <sstream>
+
+#if defined(BLAH_PAK_ATLASES) && !defined(_WIN32)
+#include <fcntl.h>
+#include <sys/file.h>
+#include <unistd.h>
+#endif
 
 namespace {
 	using namespace Blah::Pak;
@@ -12,57 +23,12 @@ namespace {
 	struct Package {
 		std::string				 name;
 		std::string				 mount;
-		fs::path				 output;
+		fs::path				 output, atlas;
 		std::vector<fs::path>	 directories;
 		std::vector<std::string> include, exclude;
 	};
 
-	// Match UTF-8 bytes. A single star and question mark stay within a
-	// component.
-	bool matches(std::string_view pattern, std::string_view path) {
-		std::vector<bool> matched(path.size() + 1), next(path.size() + 1);
-		matched[0] = true;
-		for (size_t i = 0; i < pattern.size(); ++i) {
-			std::fill(next.begin(), next.end(), false);
-			const char token = pattern[i];
-			if (token == '*') {
-				const bool recursive =
-					i + 1 < pattern.size() && pattern[i + 1] == '*';
-				if (recursive)
-					++i;
-				if (recursive && i + 1 < pattern.size() &&
-					pattern[i + 1] == '/') {
-					++i;
-					bool started = false;
-					for (size_t j = 0; j <= path.size(); ++j) {
-						next[j] =
-							matched[j] || (started && j && path[j - 1] == '/');
-						started = started || matched[j];
-					}
-				} else {
-					next[0] = matched[0];
-					for (size_t j = 1; j <= path.size(); ++j)
-						next[j] =
-							matched[j] ||
-							(next[j - 1] && (recursive || path[j - 1] != '/'));
-				}
-			} else {
-				for (size_t j = 0; j < path.size(); ++j)
-					next[j + 1] =
-						matched[j] &&
-						(token == path[j] || (token == '?' && path[j] != '/'));
-			}
-			matched.swap(next);
-		}
-		return matched.back();
-	}
-
-	bool matches_any(const std::vector<std::string> &patterns,
-					 const std::string				&path) {
-		return std::any_of(
-			patterns.begin(), patterns.end(),
-			[&](const auto &pattern) { return matches(pattern, path); });
-	}
+	using Blah::AssetGlob::matches_any;
 
 	struct Staging {
 		fs::path path;
@@ -83,6 +49,50 @@ namespace {
 			fs::remove_all(path, error);
 		}
 	};
+
+#ifdef BLAH_PAK_ATLASES
+	// Serialize writers that share a generated output directory. The OS
+	// releases the lock if the packer exits before publishing an archive.
+	struct AtlasLock {
+#ifdef _WIN32
+		HANDLE handle;
+#else
+		int handle;
+#endif
+		explicit AtlasLock(const fs::path &path) {
+			require_real_path(path);
+#ifdef _WIN32
+			handle = CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE,
+								 FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+								 OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+			OVERLAPPED region{};
+			if (handle != INVALID_HANDLE_VALUE &&
+				LockFileEx(handle, LOCKFILE_EXCLUSIVE_LOCK, 0, 1, 0, &region))
+				return;
+			if (handle != INVALID_HANDLE_VALUE)
+				CloseHandle(handle);
+#else
+			handle = ::open(path.c_str(), O_CREAT | O_RDWR, 0666);
+			if (handle >= 0 && flock(handle, LOCK_EX) == 0)
+				return;
+			if (handle >= 0)
+				close(handle);
+#endif
+			throw std::runtime_error("Cannot lock atlas output " +
+									 path.u8string());
+		}
+		AtlasLock(const AtlasLock &)			= delete;
+		AtlasLock &operator=(const AtlasLock &) = delete;
+
+		~AtlasLock() {
+#ifdef _WIN32
+			CloseHandle(handle);
+#else
+			close(handle);
+#endif
+		}
+	};
+#endif
 
 	void replace(const fs::path &source, const fs::path &destination) {
 #ifdef _WIN32
@@ -112,7 +122,8 @@ namespace {
 		return lhs.eof() && rhs.eof() && !lhs.bad() && !rhs.bad();
 	}
 
-	void pack(const Package &package, std::set<fs::path> &dependencies) {
+	void pack(const Package &package, std::set<fs::path> &dependencies,
+			  const fs::path &tool) {
 		mount_name(package.mount);
 		if (package.output.empty() || package.directories.empty())
 			throw std::runtime_error(
@@ -122,9 +133,36 @@ namespace {
 		std::map<std::string, std::pair<Entry, fs::path>> entries;
 		u64												  index_size = 0;
 		std::set<std::string>							  paths;
+		auto add_entry = [&](const std::string &path, const fs::path &source) {
+			paths.insert(path);
+			if (fs::exists(output) && fs::equivalent(output, source))
+				throw std::runtime_error(
+					"Archive output aliases a source file");
+			auto id = identifier(path);
+			index_size += 40 + id.size() + path.size();
+			if (entries.size() >= max_entries || index_size > max_index)
+				throw std::runtime_error("Package exceeds index limits");
+			auto [found, inserted] =
+				entries.emplace(id, std::make_pair(Entry{path}, source));
+			if (!inserted)
+				throw std::runtime_error(
+					"Resource collision: " + found->second.second.u8string() +
+					" and " + source.u8string());
+		};
+		const auto generated = fs::path(output).concat(".atlases");
+		std::map<std::string, uint64_t> signatures;
+#ifdef BLAH_PAK_ATLASES
+		std::optional<AtlasLock> lock;
+#endif
 		for (const auto &directory: package.directories) {
 			require_real_path(directory);
 			const auto root = fs::canonical(directory);
+			if (!package.atlas.empty() && fs::exists(generated))
+				for (auto parent = root; parent != root.root_path();
+					 parent		 = parent.parent_path())
+					if (fs::equivalent(parent, generated))
+						throw std::runtime_error(
+							"Atlas output overlaps a package source");
 			for (auto parent						  = output.parent_path();
 				 parent != parent.root_path(); parent = parent.parent_path())
 				if (fs::exists(parent) && fs::equivalent(parent, root))
@@ -137,31 +175,57 @@ namespace {
 			scan(
 				root,
 				[&](const std::string &path, const fs::path &source) {
+					if (!package.atlas.empty()) {
+						auto id = identifier(path);
+						std::transform(
+							id.begin(), id.end(), id.begin(), [](char ch) {
+								return ch >= 'A' && ch <= 'Z' ? ch - 'A' + 'a'
+															  : ch;
+							});
+						if (id == "__generated" ||
+							id.compare(0, 12, "__generated.") == 0)
+							throw std::runtime_error(
+								"Reserved generated resource path: " + path);
+					}
 					if ((!package.include.empty() &&
 						 !matches_any(package.include, path)) ||
 						matches_any(package.exclude, path))
 						return;
 					dependencies.insert(source);
-					paths.insert(path);
-					if (fs::exists(output) && fs::equivalent(output, source))
-						throw std::runtime_error(
-							"Archive output aliases a source file");
-					auto id = identifier(path);
-					index_size += 40 + id.size() + path.size();
-					if (entries.size() >= max_entries || index_size > max_index)
-						throw std::runtime_error(
-							"Package exceeds index limits");
-					auto [found, inserted] = entries.emplace(
-						id, std::make_pair(Entry{path}, source));
-					if (!inserted)
-						throw std::runtime_error(
-							"Resource collision: " +
-							found->second.second.u8string() + " and " +
-							source.u8string());
+					add_entry(path, source);
 				},
 				[&](const fs::path &directory) {
 					dependencies.insert(directory);
 				});
+		}
+
+		if (!package.atlas.empty()) {
+#ifdef BLAH_PAK_ATLASES
+			require_real_path(generated);
+			const auto config_path = fs::canonical(package.atlas);
+			const auto config_relative =
+				config_path.lexically_relative(generated);
+			if (!config_relative.empty() && *config_relative.begin() != "..")
+				throw std::runtime_error(
+					"Atlas config overlaps the generated output");
+			if (fs::exists(output) && fs::equivalent(output, config_path))
+				throw std::runtime_error(
+					"Archive output aliases the atlas config");
+			fs::create_directories(output.parent_path());
+			lock.emplace(fs::path(generated).concat(".lock"));
+			dependencies.insert(package.atlas);
+			std::map<std::string, fs::path> sources;
+			for (const auto &[id, resource]: entries)
+				sources.emplace(resource.first.path, resource.second);
+			for (const auto &page: Blah::generate_package_atlases(
+					 sources, config_path, generated, tool, signatures)) {
+				add_entry("__generated/atlases/" + page, generated / page);
+				dependencies.insert(generated / page);
+			}
+#else
+			throw std::runtime_error(
+				"Atlas packaging requires BLAH_ATLAS_JSON_INCLUDE_DIR");
+#endif
 		}
 
 		validate_layout(paths);
@@ -181,7 +245,14 @@ namespace {
 			auto in		   = input(source);
 			entry.offset   = static_cast<u64>(out.tellp());
 			entry.size	   = fs::file_size(source);
-			entry.checksum = transfer(in, entry.size, &out);
+			const auto expected	   = signatures.find(entry.path);
+			auto	   fingerprint = Blah::atlas_hash_basis;
+			entry.checksum =
+				transfer(in, entry.size, &out,
+						 expected == signatures.end() ? nullptr : &fingerprint);
+			if (expected != signatures.end() && fingerprint != expected->second)
+				throw std::runtime_error(
+					"Resource changed during atlas packaging: " + entry.path);
 			if (in.peek() != std::char_traits<char>::eof())
 				throw std::runtime_error("Source changed during packing: " +
 										 source.u8string());
@@ -287,6 +358,8 @@ namespace {
 						package.mount = quoted();
 					else if (key == "output")
 						package.output = base / fs::u8path(quoted());
+					else if (key == "atlas")
+						package.atlas = base / fs::u8path(quoted());
 					else if (key == "include")
 						package.include = array();
 					else if (key == "exclude")
@@ -417,7 +490,8 @@ namespace {
 
 	void usage() {
 		std::cerr << "blah-pak pack DIRECTORY... -o ARCHIVE --mount NAME "
-					 "[--include GLOB] [--exclude GLOB] [--compression none]\n"
+					 "[--include GLOB] [--exclude GLOB] [--compression none] "
+					 "[--atlas atlas.json]\n"
 					 "blah-pak pack --config resources.toml [--package NAME] "
 					 "[-o ARCHIVE]\n"
 					 "blah-pak list|inspect|verify ARCHIVE\n"
@@ -449,6 +523,8 @@ static int run(const std::vector<std::string> &argv) {
 				};
 				if (option == "-o")
 					package.output = fs::u8path(arg());
+				else if (option == "--atlas")
+					package.atlas = fs::absolute(fs::u8path(arg()));
 				else if (option == "--depfile")
 					depfile = fs::u8path(arg());
 				else if (option == "--dep-target")
@@ -478,7 +554,7 @@ static int run(const std::vector<std::string> &argv) {
 			if (config.empty()) {
 				if (!selection.empty())
 					throw std::runtime_error("--package requires --config");
-				pack(package, dependencies);
+				pack(package, dependencies, fs::u8path(argv[0]));
 			} else {
 				if (direct || (!package.output.empty() && selection.empty()))
 					throw std::runtime_error("Configuration requires --package "
@@ -491,7 +567,9 @@ static int run(const std::vector<std::string> &argv) {
 						continue;
 					if (!package.output.empty())
 						item.output = package.output;
-					pack(item, dependencies);
+					if (!package.atlas.empty())
+						item.atlas = package.atlas;
+					pack(item, dependencies, fs::u8path(argv[0]));
 					found = true;
 				}
 				if (!found)

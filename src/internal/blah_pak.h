@@ -1,5 +1,7 @@
 #pragma once
 
+#include "blah_atlas_hash.h"
+
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -244,7 +246,8 @@ namespace Blah::Pak {
 	}
 
 	inline uint32_t transfer(std::istream &stream, u64 size,
-							 std::ostream *output = nullptr) {
+							 std::ostream *output	   = nullptr,
+							 uint64_t	  *fingerprint = nullptr) {
 		static const auto table = [] {
 			std::array<uint32_t, 256> values{};
 			for (uint32_t i = 0; i < values.size(); ++i) {
@@ -265,6 +268,8 @@ namespace Blah::Pak {
 				crc =
 					table[(crc ^ static_cast<unsigned char>(bytes[i])) & 255] ^
 					(crc >> 8);
+			if (fingerprint)
+				*fingerprint = atlas_hash({bytes.data(), count}, *fingerprint);
 			if (output && !output->write(bytes.data(), count))
 				throw std::runtime_error("Cannot write resource data");
 			size -= count;

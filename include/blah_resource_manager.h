@@ -12,11 +12,14 @@
 #include <any>
 #include <future>
 #include <map>
+#include <optional>
 #include <thread>
 #include <tuple>
+#include <type_traits>
 #include <typeindex>
 
 namespace Blah {
+	enum class AtlasPolicy { PreferAtlas, OriginalOnly, RequireAtlas };
 	// Specialize for additional resource types. Return an empty handle on
 	// decode failure.
 	template<class T>
@@ -64,8 +67,23 @@ namespace Blah {
 
 		template<class T>
 		auto load(const std::string &path) {
-			return load<T>(path, {}, ResourceLoader<T>::load);
+#ifdef BLAH_TEXTURE_ATLASES
+			if constexpr (std::is_same_v<T, SpriteAsset>)
+				return load<T>(path, AtlasPolicy::PreferAtlas);
+			else
+#endif
+				return load<T>(path, {}, ResourceLoader<T>::load);
 		}
+
+#ifdef BLAH_TEXTURE_ATLASES
+		template<class T,
+				 std::enable_if_t<std::is_same_v<T, SpriteAsset>, int> = 0>
+		std::shared_ptr<SpriteAsset> load(const std::string &path,
+										  AtlasPolicy		 policy) {
+			require_owner();
+			return load_sprite(resolve(path), path, policy);
+		}
+#endif
 
 		// Encode all loader options in parameters when supplying a custom
 		// decoder.
@@ -92,8 +110,24 @@ namespace Blah {
 
 		template<class T>
 		auto finish(const Prepared &prepared) {
-			return finish<T>(prepared, {}, ResourceLoader<T>::load);
+#ifdef BLAH_TEXTURE_ATLASES
+			if constexpr (std::is_same_v<T, SpriteAsset>)
+				return finish<T>(prepared, AtlasPolicy::PreferAtlas);
+			else
+#endif
+				return finish<T>(prepared, {}, ResourceLoader<T>::load);
 		}
+
+#ifdef BLAH_TEXTURE_ATLASES
+		template<class T,
+				 std::enable_if_t<std::is_same_v<T, SpriteAsset>, int> = 0>
+		std::shared_ptr<SpriteAsset> finish(const Prepared &prepared,
+											AtlasPolicy		policy) {
+			require_owner();
+			return load_sprite(prepared.file, prepared.path, policy,
+							   &prepared.bytes);
+		}
+#endif
 
 		template<class T, class Loader>
 		auto finish(const Prepared &prepared, const std::string &parameters,
@@ -128,11 +162,21 @@ namespace Blah {
 				return true;
 			}
 		};
-		using Key =
-			std::tuple<std::type_index, std::type_index,
-					   VirtualFileSystem::Mount, std::string, std::string>;
+		using Key = std::tuple<std::type_index, std::type_index,
+							   VirtualFileSystem::Mount, std::string,
+							   std::string, std::optional<AtlasPolicy>>;
 		VirtualFileSystem		vfs;
-		std::map<Key, std::any> cache;
+		struct Cached {
+			std::any	handle;
+			std::string revision;
+		};
+		std::map<Key, Cached> cache;
+#ifdef BLAH_TEXTURE_ATLASES
+		std::shared_ptr<SpriteAsset>
+		load_sprite(const VirtualFileSystem::File &file,
+					const std::string &path, AtlasPolicy policy,
+					const std::vector<uint8_t> *prepared = nullptr);
+#endif
 #ifndef BLAH_NO_THREADING
 		const std::thread::id owner = std::this_thread::get_id();
 #endif
@@ -145,16 +189,20 @@ namespace Blah {
 		template<class T, class Handle, class Decode>
 		Handle cached(const VirtualFileSystem::File &file,
 					  const std::string &path, const std::string &parameters,
-					  Decode decode) {
-			auto key =
-				Key(typeid(T), typeid(Handle), file.mount_id(),
-					file ? file.metadata().identifier : path, parameters);
+					  Decode decode, const std::string &revision = {},
+					  std::optional<AtlasPolicy> atlas_policy = std::nullopt) {
+			auto key = Key(typeid(T), typeid(Handle), file.mount_id(),
+						   file ? file.metadata().identifier : path, parameters,
+						   atlas_policy);
 			const auto found = cache.find(key);
-			if (found != cache.end())
-				return std::any_cast<Handle>(found->second);
+			if (found != cache.end()) {
+				if (found->second.revision == revision)
+					return std::any_cast<Handle>(found->second.handle);
+				cache.erase(found);
+			}
 			auto result = decode();
 			if (result)
-				cache.emplace(std::move(key), result);
+				cache.emplace(std::move(key), Cached{result, revision});
 			return result;
 		}
 	};

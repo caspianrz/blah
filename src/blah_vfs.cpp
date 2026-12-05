@@ -123,6 +123,9 @@ namespace {
 			archive(std::move(archive)),
 			index(Pak::parse(this->archive->stream)) {
 		}
+		bool immutable() const override {
+			return true;
+		}
 		std::vector<ResourceFile> files() const override {
 			std::vector<ResourceFile> result;
 			for (const auto &[id, entry]: index)
@@ -358,7 +361,9 @@ size_t VirtualFileSystem::unmount(std::string name) {
 
 VirtualFileSystem::File
 VirtualFileSystem::resolve(const std::string &id) const {
-	const auto slash = id.find('/');
+	auto slash = id.find('/');
+	if (slash == std::string::npos)
+		slash = id.find('.');
 	if (id.empty() || id.front() != '@' || slash == std::string::npos)
 		return {};
 	const auto					name	 = id.substr(0, slash);
@@ -371,12 +376,24 @@ VirtualFileSystem::resolve(const std::string &id) const {
 		if (found != item->index.end()) {
 			File file;
 			file.info	  = found->second;
-			file.mount	  = item->id;
-			file.provider = item->provider;
+			file.snapshot = item;
 			return file;
 		}
 	}
 	return {};
+}
+
+VirtualFileSystem::File
+VirtualFileSystem::File::resolve_sibling(const std::string &relative) const {
+	if (!snapshot)
+		return {};
+	const auto found = snapshot->index.find(relative);
+	if (found == snapshot->index.end())
+		return {};
+	File file;
+	file.info	  = found->second;
+	file.snapshot = snapshot;
+	return file;
 }
 
 std::unique_ptr<Stream> VirtualFileSystem::open(const std::string &id) const {
@@ -400,9 +417,18 @@ std::vector<ResourceFile> VirtualFileSystem::files() const {
 	return result;
 }
 
+bool VirtualFileSystem::File::immutable() const {
+	return snapshot && snapshot->provider->immutable();
+}
+
+VirtualFileSystem::Mount VirtualFileSystem::File::mount_id() const {
+	return snapshot ? snapshot->id : 0;
+}
+
 std::unique_ptr<Stream> VirtualFileSystem::File::open() const {
-	if (!provider)
+	if (!snapshot)
 		return nullptr;
+	const auto &provider = snapshot->provider;
 	auto stream = provider->open(info);
 	if (!stream || !stream->is_open() || !stream->is_readable())
 		throw std::runtime_error("Cannot open resource: " + info.path);

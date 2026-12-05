@@ -16,6 +16,10 @@ namespace Blah {
 	class ResourceProvider {
 	  public:
 		virtual ~ResourceProvider() = default;
+		// Immutable providers expose the same bytes for their mounted lifetime.
+		virtual bool immutable() const {
+			return false;
+		}
 		// Relative identifiers must be the indexed form of each original path.
 		virtual std::vector<ResourceFile> files() const = 0;
 		virtual std::unique_ptr<Stream>
@@ -23,6 +27,8 @@ namespace Blah {
 	};
 
 	class VirtualFileSystem {
+		struct Mounted;
+
 	  public:
 		using Mount								   = uint64_t;
 		static constexpr size_t default_read_limit = 256 * 1024 * 1024;
@@ -31,13 +37,14 @@ namespace Blah {
 			const ResourceFile &metadata() const {
 				return info;
 			}
-			Mount mount_id() const {
-				return mount;
-			}
+			bool	 immutable() const;
+			Mount	 mount_id() const;
 			explicit operator bool() const {
-				return bool(provider);
+				return bool(snapshot);
 			}
 			std::unique_ptr<Stream> open() const;
+			// Look up another entry in this exact provider snapshot.
+			File resolve_sibling(const std::string &relative_identifier) const;
 			std::vector<uint8_t>
 						read_binary(size_t limit = default_read_limit) const;
 			std::string read_text(size_t limit = default_read_limit) const;
@@ -45,8 +52,7 @@ namespace Blah {
 		  private:
 			friend class VirtualFileSystem;
 			ResourceFile							info;
-			Mount									mount = 0;
-			std::shared_ptr<const ResourceProvider> provider;
+			std::shared_ptr<const Mounted>			snapshot;
 		};
 
 		// Mount operations throw on invalid input. Higher priority wins.
@@ -72,7 +78,6 @@ namespace Blah {
 		std::vector<ResourceFile> files() const;
 
 	  private:
-		struct Mounted;
 		mutable std::mutex					  mutex;
 		std::vector<std::shared_ptr<Mounted>> mounts;
 	};

@@ -1,6 +1,7 @@
 include_guard(GLOBAL)
 include(GNUInstallDirs)
 
+set(BLAH_ATLAS_JSON_INCLUDE_DIR "" CACHE PATH "Directory containing nlohmann/json.hpp for texture atlases")
 set(BLAH_HOST_PAK_TOOL "" CACHE FILEPATH "Path to a host-native blah-pak executable")
 
 function(_blah_get_pak_tool command dependency)
@@ -19,10 +20,20 @@ function(_blah_get_pak_tool command dependency)
 				set(suffix ".exe")
 			endif()
 			set(executable "${binary_dir}/bin/blah-pak${suffix}")
+			set(atlas_args "")
+			if(BLAH_ATLAS_JSON_INCLUDE_DIR)
+				FetchContent_GetProperties(glm SOURCE_DIR glm_host_source)
+				list(APPEND atlas_args
+					"-DBLAH_ATLAS_JSON_INCLUDE_DIR=${BLAH_ATLAS_JSON_INCLUDE_DIR}"
+					"-DFETCHCONTENT_SOURCE_DIR_GLM=${glm_host_source}")
+			endif()
 			ExternalProject_Add(blah_host_pak
 				SOURCE_DIR "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../tools/pak"
 				BINARY_DIR "${binary_dir}"
-				CMAKE_ARGS "-DCMAKE_BUILD_TYPE=Release"
+				CONFIGURE_COMMAND "${CMAKE_COMMAND}" -E env --unset=CC --unset=CXX
+					--unset=CMAKE_TOOLCHAIN_FILE "${CMAKE_COMMAND}" -S <SOURCE_DIR>
+					-B <BINARY_DIR> -G "${CMAKE_GENERATOR}"
+					"-DCMAKE_BUILD_TYPE=Release" ${atlas_args}
 					"-DBLAH_PAK_OUTPUT_DIR=${binary_dir}/bin"
 				BUILD_COMMAND "${CMAKE_COMMAND}" --build <BINARY_DIR> --config Release
 				BUILD_BYPRODUCTS "${executable}"
@@ -43,7 +54,7 @@ endfunction()
 
 function(blah_add_resource_package)
 	cmake_parse_arguments(PARSE_ARGV 0 P "NO_INSTALL"
-		"TARGET;NAME;MOUNT;OUTPUT;CONFIG;WEB_PATH;INSTALL_DESTINATION" "DIRECTORIES;INCLUDE;EXCLUDE")
+		"TARGET;NAME;MOUNT;OUTPUT;CONFIG;WEB_PATH;INSTALL_DESTINATION;ATLAS_CONFIG" "DIRECTORIES;INCLUDE;EXCLUDE")
 	if(P_UNPARSED_ARGUMENTS OR P_KEYWORDS_MISSING_VALUES OR NOT P_TARGET OR NOT P_NAME OR NOT P_OUTPUT)
 		message(FATAL_ERROR "blah_add_resource_package requires TARGET, NAME and OUTPUT")
 	endif()
@@ -76,6 +87,13 @@ function(blah_add_resource_package)
 		foreach(pattern IN LISTS P_EXCLUDE)
 			list(APPEND args --exclude "${pattern}")
 		endforeach()
+	endif()
+
+	if(P_ATLAS_CONFIG)
+		get_filename_component(atlas_config "${P_ATLAS_CONFIG}" ABSOLUTE
+			BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
+		list(APPEND args --atlas "${atlas_config}")
+		list(APPEND depends "${atlas_config}")
 	endif()
 
 	_blah_get_pak_tool(tool tool_dependencies)

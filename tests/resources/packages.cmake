@@ -107,3 +107,79 @@ endif()
 file(REMOVE "${source}/ignore.tmp")
 run("${VFS}" "${source}" "${archive}" "${WORK}/corrupt.pak")
 reject("${PAK}" pack "${source}" -o "${WORK}/collision.pak")
+
+if(ATLAS)
+	set(source "${WORK}/sprites")
+	set(archive "${WORK}/atlas.pak")
+	set(atlas_config "${WORK}/atlases.json")
+	run("${ATLAS}" fixtures "${source}")
+	file(WRITE "${atlas_config}" [=[
+{
+  "max_size": 2048,
+  "padding": 2,
+  "extrude": 1,
+  "exclude_patterns": ["enemies/**"],
+  "groups": [
+    {"name": "ui", "max_size": 4096, "include": ["ui/**/*.aseprite", "enemies/**/*.aseprite"]},
+    {"name": "environment", "include": ["environment/**/*.aseprite"]}
+  ]
+}
+]=])
+	file(WRITE "${WORK}/resources.toml" [=[
+[[package]]
+name = "assets"
+mount = "@assets"
+output = "atlas.pak"
+directories = ["sprites"]
+atlas = "atlases.json"
+]=])
+	run("${PAK}" pack --config "${WORK}/resources.toml")
+	run("${PAK}" verify "${archive}")
+	run("${PAK}" pack --config "${WORK}/resources.toml" --package assets -o "${WORK}/second.pak")
+	run("${CMAKE_COMMAND}" -E compare_files "${archive}" "${WORK}/second.pak")
+	set(loose "${WORK}/loose")
+	run("${PAK}" extract "${archive}" -o "${loose}")
+	file(GLOB_RECURSE originals RELATIVE "${source}" "${source}/*.aseprite")
+	foreach(asset IN LISTS originals)
+		run("${CMAKE_COMMAND}" -E compare_files "${source}/${asset}" "${loose}/${asset}")
+	endforeach()
+	run("${ATLAS}" runtime "${archive}" "${loose}")
+
+	file(WRITE "${source}/__generated.atlases.manifest.json" "collision")
+	reject("${PAK}" pack --config "${WORK}/resources.toml")
+	file(REMOVE "${source}/__generated.atlases.manifest.json")
+
+	run("${CMAKE_COMMAND}" --build "${build}" --config Release)
+	run("${CMAKE_COMMAND}" -E compare_files "${archive}" "${package}")
+	set(pages "${package}.atlases")
+	file(TIMESTAMP "${pages}/environment_0.png" environment_initial "%s")
+	file(TIMESTAMP "${pages}/ui_0.json" ui_initial "%s")
+	file(TIMESTAMP "${stamp}" initial "%s")
+	run("${CMAKE_COMMAND}" -E sleep 1.1)
+	run("${CMAKE_COMMAND}" --build "${build}" --config Release)
+	file(TIMESTAMP "${stamp}" unchanged "%s")
+	if(NOT unchanged STREQUAL initial)
+		message(FATAL_ERROR "Unchanged atlas inputs caused a package rebuild")
+	endif()
+	run("${ATLAS}" update "${source}")
+	run("${CMAKE_COMMAND}" --build "${build}" --config Release)
+	file(TIMESTAMP "${pages}/environment_0.png" environment_after "%s")
+	file(TIMESTAMP "${pages}/ui_0.json" ui_after "%s")
+	if(NOT environment_initial STREQUAL environment_after OR ui_initial STREQUAL ui_after)
+		message(FATAL_ERROR "Changed sprite did not rebuild exactly its atlas group")
+	endif()
+	file(REMOVE "${pages}/ui_0.png")
+	run("${CMAKE_COMMAND}" --build "${build}" --config Release)
+	if(NOT EXISTS "${pages}/ui_0.png")
+		message(FATAL_ERROR "Missing generated page was not rebuilt")
+	endif()
+	file(REMOVE "${source}/environment/wide.aseprite")
+	run("${CMAKE_COMMAND}" --build "${build}" --config Release)
+	if(EXISTS "${pages}/environment_0.png" OR EXISTS "${pages}/environment_1.json")
+		message(FATAL_ERROR "Stale atlas pages survived source removal")
+	endif()
+	run("${PAK}" extract "${package}" -o "${WORK}/after")
+	if(EXISTS "${WORK}/after/__generated/atlases/environment_0.png")
+		message(FATAL_ERROR "Archive contains a stale atlas page")
+	endif()
+endif()

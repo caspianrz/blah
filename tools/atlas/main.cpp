@@ -1,4 +1,10 @@
+#include "internal/blah_asset_glob.h"
 #include "max_rects.h"
+#include "package_atlas.h"
+#ifdef BLAH_PAK_ATLASES
+#include "internal/blah_pak.h"
+#endif
+#include "internal/blah_atlas_hash.h"
 #include <blah_aseprite.h>
 #include <nlohmann/json.hpp>
 
@@ -19,11 +25,11 @@ namespace {
 	using Blah::Image;
 	using Clock = std::chrono::steady_clock;
 
-	constexpr int padding	= 2;
-	constexpr int extrusion = 2;
-	constexpr int border	= padding + extrusion;
 
 	std::string read(const fs::path &path) {
+#ifdef BLAH_PAK_ATLASES
+		Blah::Pak::require_real_path(path);
+#endif
 		std::ifstream file(path, std::ios::binary);
 		if (!file)
 			throw std::runtime_error("Cannot read " + path.string());
@@ -34,56 +40,41 @@ namespace {
 	}
 
 	void write(const fs::path &path, std::string_view bytes) {
+#ifdef BLAH_PAK_ATLASES
+		Blah::Pak::require_real_path(path);
+#endif
 		fs::create_directories(path.parent_path());
 		if (fs::exists(path) && read(path) == bytes)
 			return;
 		auto temporary = path;
 		temporary += ".tmp";
+#ifdef BLAH_PAK_ATLASES
+		Blah::Pak::require_real_path(temporary);
+#endif
 		std::ofstream file(temporary, std::ios::binary | std::ios::trunc);
 		file.write(bytes.data(), bytes.size());
 		file.close();
 		if (!file)
 			throw std::runtime_error("Write failed for " + path.string());
+#if defined(BLAH_PAK_ATLASES) && defined(_WIN32)
+		if (!MoveFileExW(temporary.c_str(), path.c_str(),
+						 MOVEFILE_REPLACE_EXISTING))
+			throw std::runtime_error("Cannot publish " + path.u8string());
+#else
 		fs::rename(temporary, path);
+#endif
 	}
 
 	void write_json(const fs::path &path, const Json &json) {
 		write(path, json.dump(2) + "\n");
 	}
 
-	uint64_t hash(std::string_view bytes) {
-		uint64_t result = 14695981039346656037ull;
-		for (unsigned char byte: bytes)
-			result = (result ^ byte) * 1099511628211ull;
-		return result;
-	}
+	using Blah::atlas_hash;
 
 	int page_size(int size) {
 		if (size != 2048 && size != 4096)
 			throw std::runtime_error("Page size must be 2048 or 4096");
 		return size;
-	}
-
-	// A single * stays within a directory, ** also matches path separators.
-	std::regex path_pattern(const std::string &pattern) {
-		std::string expression = "^";
-		for (size_t i = 0; i < pattern.size(); ++i) {
-			const char ch = pattern[i];
-			if (ch == '*') {
-				const bool recursive =
-					i + 1 < pattern.size() && pattern[i + 1] == '*';
-				expression += recursive ? ".*" : "[^/]*";
-				i += recursive;
-			} else if (ch == '?') {
-				expression += "[^/]";
-			} else {
-				if (std::string_view(".^$|()[]{}+\\").find(ch) !=
-					std::string_view::npos)
-					expression += '\\';
-				expression += ch;
-			}
-		}
-		return std::regex(expression + "$");
 	}
 
 	fs::path relative_path(const std::string &value) {
@@ -103,6 +94,8 @@ namespace {
 		int						 size;
 		std::vector<std::string> directories;
 		std::vector<std::string> assets;
+		int						 padding = 2, extrusion = 2;
+		bool					 packaged = false;
 	};
 
 	struct Sprite {
@@ -111,6 +104,12 @@ namespace {
 		int			duration;
 		Image		image;
 	};
+
+	Json userdata(const Aseprite::UserData &data) {
+		return {{"text", data.text.cstr()},
+				{"color",
+				 {data.color.r, data.color.g, data.color.b, data.color.a}}};
+	}
 
 	Json sprite_metadata(const Aseprite &ase) {
 		Json tags = Json::array(), slices = Json::array();
@@ -121,12 +120,14 @@ namespace {
 				 {"to", tag.to},
 				 {"direction", int(tag.loops)},
 				 {"repeat", tag.repeat},
+				 {"userdata", userdata(tag.userdata)},
 				 {"color",
 				  {tag.color.r, tag.color.g, tag.color.b, tag.color.a}}});
 		for (const auto &slice: ase.slices) {
 			slices.push_back(
 				{{"name", slice.name.cstr()},
 				 {"frame", slice.frame},
+				 {"userdata", userdata(slice.userdata)},
 				 {"bounds",
 				  {slice.origin.x, slice.origin.y, slice.width, slice.height}},
 				 {"pivot", slice.has_pivot ? Json{slice.pivot.x, slice.pivot.y}
@@ -145,33 +146,38 @@ namespace {
 	}
 
 	struct Page {
-		explicit Page(int size) : packer(size), image(size, size) {
+		explicit Page(int size) : packer(size) {
 		}
 		MaxRects packer;
-		Image	 image;
-		int		 occupied = 0;
-		Json	 assets	  = Json::object();
+		int		 occupied = 0, extent = 1;
+		std::vector<std::pair<const Sprite *, AtlasRect>> frames;
+
+		void place(const Sprite &sprite, const AtlasRect &allocated) {
+			packer.place(allocated);
+			extent = std::max(
+				{extent, allocated.x + allocated.w, allocated.y + allocated.h});
+			occupied += sprite.image.width * sprite.image.height;
+			frames.emplace_back(&sprite, allocated);
+		}
 	};
 
-	void place(Page &page, const Sprite &sprite, const AtlasRect &allocated,
-			   const std::string &page_id, const Json &metadata) {
-		page.packer.place(allocated);
+	void draw_frame(Image &image, Json &assets, const Sprite &sprite,
+					const AtlasRect &allocated, const std::string &page_id,
+					const Json &metadata, const Group &group) {
+		const int extrusion = group.extrusion,
+				  border	= group.padding + extrusion;
 		const int w = sprite.image.width, h = sprite.image.height;
 		const int x = allocated.x + border, y = allocated.y + border;
 		for (int dy = -extrusion; dy < h + extrusion; ++dy)
 			for (int dx = -extrusion; dx < w + extrusion; ++dx)
-				page.image.pixels[(y + dy) * page.image.width + x + dx] =
+				image.pixels[(y + dy) * image.width + x + dx] =
 					sprite.image.pixels[std::clamp(dy, 0, h - 1) * w +
 										std::clamp(dx, 0, w - 1)];
 
-		page.occupied += w * h;
-		auto asset = page.assets.find(sprite.id);
-		if (asset == page.assets.end()) {
-			page.assets[sprite.id]			 = metadata;
-			page.assets[sprite.id]["frames"] = Json::array();
-		}
-		const double size = page.image.width;
-		page.assets[sprite.id]["frames"].push_back(
+		if (!assets.contains(sprite.id))
+			assets[sprite.id] = metadata;
+		const double size = image.width;
+		assets[sprite.id]["frames"].push_back(
 			{{"index", sprite.index},
 			 {"duration_ms", sprite.duration},
 			 {"page", page_id},
@@ -181,27 +187,40 @@ namespace {
 			 {"trim_offset", {0, 0}}});
 	}
 
-	Json pack(const Group &group, const fs::path &root,
-			  const fs::path &output) {
+	Json pack(const Group							&group,
+			  const std::map<std::string, fs::path> &sources,
+			  const fs::path &output, const Json &fingerprints = Json()) {
 		std::vector<Sprite> sprites;
 		Json				metadata = Json::object();
+		Json				result	 = {{"pages", Json::object()},
+										{"assets", Json::object()},
+										{"files", Json::object()}};
+		const int			border	 = group.padding + group.extrusion;
 		for (const auto &id: group.assets) {
-			const auto		   bytes = read(root / id);
+			const auto bytes = read(sources.at(id));
+			if (!fingerprints.is_null() &&
+				atlas_hash(bytes) != fingerprints.at(id))
+				throw std::runtime_error(
+					id + ": source changed during atlas generation");
 			Blah::MemoryStream input(
 				reinterpret_cast<const Blah::u8 *>(bytes.data()), bytes.size());
-			if (bytes.size() >= 12) {
-				input.seek(8);
-				const int w = input.read_u16(), h = input.read_u16();
-				if (w + 2 * border > group.size || h + 2 * border > group.size)
-					throw std::runtime_error(id +
-											 ": sprite exceeds page dimensions "
-											 "with padding and extrusion");
-				input.seek(0);
-			}
-			Aseprite ase(input);
+			Aseprite	ase(input, {group.size, 4096, 4096, 64 * 1024 * 1024});
+			const char *reason = nullptr;
 			if (!ase.valid())
-				throw std::runtime_error(
-					id + ": invalid or unsupported Aseprite asset");
+				reason = "invalid, unsupported, or exceeds atlas decode limits";
+			else if (ase.width + 2 * border > group.size ||
+					 ase.height + 2 * border > group.size)
+				reason =
+					"sprite exceeds page dimensions with padding and extrusion";
+			else if (group.packaged && ase.mode == Aseprite::Modes::Indexed)
+				reason = "indexed palette data requires the source asset";
+			if (reason) {
+				if (!group.packaged)
+					throw std::runtime_error(id + ": " + reason);
+				std::cerr << "Texture atlas: " << id << ": " << reason << '\n';
+				result["assets"][id] = {{"standalone", id}, {"reason", reason}};
+				continue;
+			}
 			metadata[id] = sprite_metadata(ase);
 			for (int i = 0; i < ase.frames.size(); ++i)
 				sprites.push_back({id, i, ase.frames[i].duration,
@@ -217,9 +236,6 @@ namespace {
 			});
 
 		std::vector<Page> pages;
-		Json			  result = {{"pages", Json::object()},
-									{"assets", Json::object()},
-									{"files", Json::object()}};
 		for (const auto &sprite: sprites) {
 			const int		w	  = sprite.image.width + 2 * border,
 							h	  = sprite.image.height + 2 * border;
@@ -238,44 +254,79 @@ namespace {
 				pages.emplace_back(group.size);
 				best = pages.back().packer.find(w, h);
 			}
-			const auto page_id = group.name + "_" + std::to_string(index);
-			place(pages[index], sprite,
-				  {std::get<3>(best), std::get<2>(best), w, h}, page_id,
-				  metadata.at(sprite.id));
+			pages[index].place(sprite,
+							   {std::get<3>(best), std::get<2>(best), w, h});
 		}
 		for (size_t i = 0; i < pages.size(); ++i) {
 			auto	  &page = pages[i];
 			const auto id	= group.name + "_" + std::to_string(i);
 			const auto png = id + ".png", json = id + ".json";
+			int		   size = group.size;
+			if (group.packaged) {
+				size = 1;
+				while (size < page.extent)
+					size *= 2;
+			}
+			Image image(size, size);
+			Json  assets = Json::object();
+			for (const auto &[sprite, allocated]: page.frames)
+				draw_frame(image, assets, *sprite, allocated, id,
+						   metadata.at(sprite->id), group);
 			const Json descriptor = {
-				{"width", group.size},
-				{"height", group.size},
-				{"occupancy_percent",
-				 100.0 * page.occupied / (group.size * group.size)},
+				{"width", size},
+				{"height", size},
+				{"occupancy_percent", 100.0 * page.occupied / (size * size)},
 				{"texture", png},
 				{"metadata", json}};
 			result["pages"][id] = descriptor;
-			for (auto asset = page.assets.begin(); asset != page.assets.end();
-				 ++asset)
+			for (auto asset = assets.begin(); asset != assets.end(); ++asset)
 				result["assets"][asset.key()]["pages"].push_back(id);
 
 			Blah::BufferStream encoded;
-			if (!page.image.save_png(encoded))
+			if (!image.save_png(encoded))
 				throw std::runtime_error("PNG encoding failed for " + id);
 			const std::string_view png_bytes(
 				reinterpret_cast<const char *>(encoded.data()),
 				encoded.length());
 			const auto json_bytes =
-				Json{{"version", 1}, {"page", id}, {"assets", page.assets}}
-					.dump(2) +
+				Json{{"version", 1}, {"page", id}, {"assets", assets}}.dump(2) +
 				"\n";
 			write(output / png, png_bytes);
 			write(output / json, json_bytes);
-			result["files"][png]  = hash(png_bytes);
-			result["files"][json] = hash(json_bytes);
+			result["files"][png]  = atlas_hash(png_bytes);
+			result["files"][json] = atlas_hash(json_bytes);
+			if (group.packaged) {
+				result["pages"][id]["texture_hash"]	 = result["files"][png];
+				result["pages"][id]["metadata_hash"] = result["files"][json];
+			}
 		}
 		return result;
 	}
+
+	Json cached_group(const Group							&group,
+					  const std::map<std::string, fs::path> &sources,
+					  const fs::path &output, const Json &previous,
+					  Json inputs) {
+		const auto &cached = previous.value(group.name, Json::object());
+		if (cached.value("inputs", Json()) == inputs) {
+			const auto &files	= cached.at("files");
+			bool		current = files.is_object();
+			for (auto file = files.begin(); current && file != files.end();
+				 ++file)
+				current =
+					file.value().is_number_unsigned() &&
+					fs::path(file.key()).filename() == fs::path(file.key()) &&
+					fs::is_regular_file(output / file.key()) &&
+					atlas_hash(read(output / file.key())) == file.value();
+			if (current)
+				return cached;
+		}
+		auto entry		= pack(group, sources, output, inputs.at("sources"));
+		entry["inputs"] = std::move(inputs);
+		return entry;
+	}
+
+#ifndef BLAH_PAK_ATLASES
 
 	void generate(const fs::path &root, const fs::path &config_path,
 				  const fs::path &stage, const fs::path &cache_path,
@@ -307,10 +358,8 @@ namespace {
 			std::find_if(groups.begin(), groups.end(),
 						 [](const auto &g) { return g.name == "misc"; });
 
-		std::vector<std::regex> exclusions;
-		for (const auto &pattern:
-			 config.value("exclude_patterns", std::vector<std::string>{}))
-			exclusions.push_back(path_pattern(pattern));
+		const auto exclusions =
+			config.value("exclude_patterns", std::vector<std::string>{});
 		const auto explicit_ids =
 			config.value("exclude_assets", std::set<std::string>{});
 		std::set<std::string> candidates;
@@ -346,10 +395,7 @@ namespace {
 		std::set<std::string> packed;
 		for (const auto &id: candidates) {
 			if (explicit_ids.count(id) ||
-				std::any_of(exclusions.begin(), exclusions.end(),
-							[&](const auto &pattern) {
-								return std::regex_match(id, pattern);
-							})) {
+				Blah::AssetGlob::matches_any(exclusions, id)) {
 				manifest["assets"][id] = {{"standalone", id}};
 				continue;
 			}
@@ -395,7 +441,7 @@ namespace {
 		for (auto asset = manifest["assets"].begin();
 			 asset != manifest["assets"].end(); ++asset) {
 			const auto bytes		= read(root / asset.key());
-			const auto fingerprint	= hash(bytes);
+			const auto fingerprint	= atlas_hash(bytes);
 			standalone[asset.key()] = fingerprint;
 			if (previous.value("tool_hash", uint64_t(0)) == tool_hash &&
 				previous.value("standalone", Json::object())
@@ -418,25 +464,13 @@ namespace {
 						   {"size", group.size},
 						   {"sources", Json::object()}};
 			for (const auto &id: group.assets)
-				inputs["sources"][id] = hash(read(root / id));
-			Json entry;
-			if (previous["groups"].contains(group.name) &&
-				previous["groups"][group.name].value("inputs", Json()) ==
-					inputs) {
-				entry = previous["groups"][group.name];
-				for (auto file = entry.at("files").begin();
-					 file != entry.at("files").end(); ++file) {
-					if (!fs::is_regular_file(output / file.key()) ||
-						hash(read(output / file.key())) != file.value()) {
-						entry = nullptr;
-						break;
-					}
-				}
-			}
-			if (entry.is_null()) {
-				entry			= pack(group, root, output);
-				entry["inputs"] = std::move(inputs);
-			}
+				inputs["sources"][id] = atlas_hash(read(root / id));
+			std::map<std::string, fs::path> sources;
+			for (const auto &id: group.assets)
+				sources.emplace(id, root / id);
+			auto entry = cached_group(group, sources, output,
+									  previous.value("groups", Json::object()),
+									  std::move(inputs));
 			manifest["pages"].update(entry.at("pages"));
 			manifest["assets"].update(entry.at("assets"));
 			for (auto file = entry.at("files").begin();
@@ -471,8 +505,10 @@ namespace {
 		std::cout << "Generated " << manifest["pages"].size()
 				  << " atlas pages in " << ms << " ms\n";
 	}
+#endif
 } // namespace
 
+#ifndef BLAH_PAK_ATLASES
 int main(int argc, char **argv) {
 	try {
 		if (argc != 5)
@@ -492,10 +528,118 @@ int main(int argc, char **argv) {
 			contains(root, cache))
 			throw std::runtime_error("Staging directory must be separate from "
 									 "source inputs and cache");
-		generate(root, config, stage, cache, hash(read(argv[0])));
+		generate(root, config, stage, cache, atlas_hash(read(argv[0])));
 		return 0;
 	} catch (const std::exception &error) {
 		std::cerr << "Texture atlas: " << error.what() << '\n';
 		return 1;
 	}
 }
+
+#else
+std::vector<std::string>
+Blah::generate_package_atlases(const std::map<std::string, fs::path> &sources,
+							   const fs::path &config_path,
+							   const fs::path &output, const fs::path &tool,
+							   std::map<std::string, uint64_t> &signatures) {
+	const auto config	  = Json::parse(read(config_path));
+	const auto cache_path = output / "cache.json";
+	if (!fs::exists(cache_path) && fs::exists(output) && !fs::is_empty(output))
+		throw std::runtime_error(
+			"Atlas cache directory must be empty on the first run");
+	if (!fs::exists(cache_path))
+		write_json(cache_path, Json::object());
+	const auto previous = Json::parse(read(cache_path));
+	const auto tool_hash =
+		fs::is_regular_file(tool) ? atlas_hash(read(fs::canonical(tool))) : 0;
+	const int size		= page_size(config.value("max_size", 2048));
+	const int padding	= config.value("padding", 2),
+			  extrusion = config.value("extrude", 1);
+	if (padding < 0 || extrusion < 0 || padding > 64 || extrusion > 64)
+		throw std::runtime_error(
+			"Atlas padding and extrusion must be between 0 and 64");
+	std::set<std::string>							names;
+	std::map<std::string, std::vector<std::string>> includes;
+	std::vector<Group>								groups;
+	const auto										exclusions =
+		config.value("exclude_patterns", std::vector<std::string>{});
+	for (const auto &entry:
+		 config.value("enabled", true) ? config.at("groups") : Json::array()) {
+		const auto name = entry.at("name").get<std::string>();
+		if (!std::regex_match(name, std::regex("[a-z][a-z0-9_-]*")) ||
+			!names.insert(name).second)
+			throw std::runtime_error("Invalid or duplicate group: " + name);
+		includes.emplace(name,
+						 entry.at("include").get<std::vector<std::string>>());
+		groups.push_back({name,
+						  page_size(entry.value("max_size", size)),
+						  {},
+						  {},
+						  padding,
+						  extrusion,
+						  true});
+	}
+	Json fingerprints = Json::object();
+	for (const auto &[id, source]: sources) {
+		auto ext = source.extension().u8string();
+		std::transform(ext.begin(), ext.end(), ext.begin(),
+					   [](unsigned char ch) { return std::tolower(ch); });
+		if (ext != ".aseprite" || Blah::AssetGlob::matches_any(exclusions, id))
+			continue;
+		for (auto &group: groups)
+			if (Blah::AssetGlob::matches_any(includes.at(group.name), id)) {
+				if (fs::file_size(source) > 256ull * 1024 * 1024) {
+					std::cerr << "Texture atlas: " << id
+							  << ": source exceeds atlas read limit\n";
+					break;
+				}
+				group.assets.push_back(id);
+				fingerprints[id] = atlas_hash(read(source));
+				break;
+			}
+	}
+	Json manifest = {
+		{"version", 1}, {"pages", Json::object()}, {"assets", Json::object()}};
+	Json				  cache = Json::object();
+	std::set<std::string> files{"manifest.json"};
+	for (const auto &group: groups) {
+		Json inputs = {{"tool", tool_hash},
+					   {"size", group.size},
+					   {"padding", padding},
+					   {"extrude", extrusion},
+					   {"sources", Json::object()}};
+		for (const auto &id: group.assets)
+			inputs["sources"][id] = fingerprints.at(id);
+		auto entry = cached_group(group, sources, output,
+								  tool_hash ? previous : Json::object(),
+								  std::move(inputs));
+		manifest["pages"].update(entry.at("pages"));
+		manifest["assets"].update(entry.at("assets"));
+		for (auto file = entry.at("files").begin();
+			 file != entry.at("files").end(); ++file) {
+			files.insert(file.key());
+			signatures["__generated/atlases/" + file.key()] = file.value();
+		}
+		cache[group.name] = std::move(entry);
+	}
+	for (auto asset = manifest["assets"].begin();
+		 asset != manifest["assets"].end(); ++asset) {
+		const uint64_t fingerprint	 = fingerprints.at(asset.key());
+		asset.value()["source_hash"] = fingerprint;
+		signatures[asset.key()]		 = fingerprint;
+	}
+	const auto manifest_bytes = manifest.dump(2) + "\n";
+	write(output / "manifest.json", manifest_bytes);
+	signatures["__generated/atlases/manifest.json"] =
+		atlas_hash(manifest_bytes);
+	const std::regex page_filename(
+		"[a-z][a-z0-9_-]*_[0-9]+\\.(png|json)(\\.tmp)?");
+	for (const auto &entry: fs::directory_iterator(output)) {
+		const auto name = entry.path().filename().u8string();
+		if (!files.count(name) && std::regex_match(name, page_filename))
+			fs::remove(entry.path());
+	}
+	write_json(cache_path, cache);
+	return {files.begin(), files.end()};
+}
+#endif

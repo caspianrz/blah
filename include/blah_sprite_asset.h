@@ -2,11 +2,14 @@
 
 #include <blah_aseprite.h>
 #include <blah_subtexture.h>
+#include <blah_vfs.h>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace Blah {
+	class ResourceManager;
 	struct AtlasPageStats {
 		String id;
 		int	   width, height;
@@ -39,6 +42,10 @@ namespace Blah {
 
 	  private:
 		friend struct SpriteAssetStore;
+		friend class ResourceManager;
+		static std::shared_ptr<SpriteAsset>
+		load_atlas(const VirtualFileSystem::File &file,
+				   std::string_view original, std::string &revision);
 		struct Frame;
 		std::string		   m_path;
 		mutable Aseprite   m_data;

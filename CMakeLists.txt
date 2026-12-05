@@ -44,10 +44,10 @@ add_library(blah
 
 target_sources(blah PRIVATE src/blah_hardware.cpp)
 target_sources(blah PRIVATE src/blah_resource_monitor.cpp src/blah_vfs.cpp src/blah_resource_manager.cpp)
+include(cmake/ResourcePackages.cmake)
 if(NOT CMAKE_CROSSCOMPILING)
 	add_subdirectory(tools/pak)
 endif()
-include(cmake/ResourcePackages.cmake)
 if(EMSCRIPTEN)
 	target_sources(blah PRIVATE src/internal/resources/web.cpp)
 else()
@@ -264,18 +264,31 @@ if(shader_backends AND (BLAH_SCENE2D_TESTS OR BLAH_SCENE2D_EXAMPLES))
 endif()
 
 option(BLAH_RESOURCE_TESTS "Build virtual asset and packaging regression tests" OFF)
+option(BLAH_RESOURCE_GPU_TESTS "Run GPU-backed atlas tests with an available renderer" OFF)
 if(BLAH_RESOURCE_TESTS AND NOT CMAKE_CROSSCOMPILING)
 	enable_testing()
 	add_executable(blah_vfs_tests tests/resources/vfs.cpp)
 	target_link_libraries(blah_vfs_tests PRIVATE blah)
 	add_executable(blah_pak_test_fixtures tests/resources/fixtures.cpp)
 	target_include_directories(blah_pak_test_fixtures PRIVATE src)
+	if(BLAH_ATLAS_JSON_INCLUDE_DIR)
+		add_executable(blah_atlas_tests tests/resources/atlases.cpp)
+		target_link_libraries(blah_atlas_tests PRIVATE blah)
+		set(atlas_tests "-DATLAS=$<TARGET_FILE:blah_atlas_tests>")
+	endif()
 	add_test(NAME blah_resource_packages COMMAND "${CMAKE_COMMAND}"
 		"-DPAK=$<TARGET_FILE:blah-pak>"
 		"-DVFS=$<TARGET_FILE:blah_vfs_tests>"
 		"-DFIXTURES=$<TARGET_FILE:blah_pak_test_fixtures>"
+		${atlas_tests}
 		"-DWORK=${CMAKE_CURRENT_BINARY_DIR}/resource-package-test-$<CONFIG>"
 		"-DMODULE=${CMAKE_CURRENT_SOURCE_DIR}/cmake/ResourcePackages.cmake"
 		"-DGENERATOR=${CMAKE_GENERATOR}"
 		-P "${CMAKE_CURRENT_SOURCE_DIR}/tests/resources/packages.cmake")
+	if(BLAH_RESOURCE_GPU_TESTS AND TARGET blah_atlas_tests)
+		set_tests_properties(blah_resource_packages PROPERTIES FIXTURES_SETUP blah_atlas_fixture)
+		add_test(NAME blah_atlas_gpu COMMAND blah_atlas_tests gpu
+			"${CMAKE_CURRENT_BINARY_DIR}/resource-package-test-$<CONFIG>/atlas.pak")
+		set_tests_properties(blah_atlas_gpu PROPERTIES FIXTURES_REQUIRED blah_atlas_fixture)
+	endif()
 endif()
