@@ -37,13 +37,13 @@ namespace Blah {
 		// Pushes a new matrix onto the stack, and uses it for transforming all
 		// drawing. `absolute` means the matrix provided will not be transformed
 		// by the current stack.
-		void push_matrix(const Mat3x2f &matrix, bool absolute = false);
+		void push_matrix(const Mat3 &matrix, bool absolute = false);
 
 		// Pops the matrix from the stack
-		Mat3x2f pop_matrix();
+		Mat3 pop_matrix();
 
-		// Gets the current matrix from the top of the stackKO
-		Mat3x2f peek_matrix() const;
+		// Gets the current matrix from the top of the stack
+		Mat3 peek_matrix() const;
 
 		// Pushes a Scissor rectangle. Note this is not transformed by the
 		// matrix stack or other scissors. Each push is screen-space.
@@ -104,8 +104,8 @@ namespace Blah {
 		// Draws the batch to the given target
 		void render(const TargetRef &target = TargetRef());
 
-		// Draws the batch to the given target, with the provided matrix
-		void render(const TargetRef &target, const Mat4x4f &matrix);
+		// Draws with a canonical clip-space projection (depth -w to +w).
+		void render(const TargetRef &target, const Mat4 &matrix);
 
 		// Clears the batch
 		void clear();
@@ -242,7 +242,7 @@ namespace Blah {
 
 		MaterialRef			m_default_material;
 		MeshRef				m_mesh;
-		Mat3x2f				m_matrix	 = Mat3x2f::identity;
+		Mat3				m_matrix	 = Mat3(1);
 		ColorMode			m_color_mode = ColorMode::Normal;
 		u8					m_tex_mult	 = 255;
 		u8					m_tex_wash	 = 0;
@@ -250,7 +250,7 @@ namespace Blah {
 		TextureSampler m_requested_sampler;
 		Vector<Vertex>		m_vertices;
 		Vector<u32>			m_indices;
-		Vector<Mat3x2f>		m_matrix_stack;
+		Vector<Mat3>		m_matrix_stack;
 		Vector<Rectf>		m_scissor_stack;
 		Vector<BlendMode>	m_blend_stack;
 		Vector<MaterialRef> m_material_stack;
@@ -260,7 +260,7 @@ namespace Blah {
 		int					m_batch_insert = 0;
 
 		void render_single_batch(DrawCall &pass, const DrawBatch &b,
-								 const Mat4x4f &matrix);
+								 const Mat4 &matrix);
 	};
 } // namespace Blah
 

@@ -19,6 +19,7 @@ function(blah_texture_atlases asset_root config stage)
         if(BLAH_ATLAS_HOST_CXX_COMPILER)
             list(APPEND host_compiler "-DCMAKE_CXX_COMPILER:FILEPATH=${BLAH_ATLAS_HOST_CXX_COMPILER}")
         endif()
+        FetchContent_GetProperties(glm SOURCE_DIR glm_host_source)
         ExternalProject_Add(blah_atlas_host
             SOURCE_DIR "${tool_source}"
             BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/atlas-host/build"
@@ -26,6 +27,7 @@ function(blah_texture_atlases asset_root config stage)
                 --unset=CMAKE_TOOLCHAIN_FILE "${CMAKE_COMMAND}" -S <SOURCE_DIR> -B <BINARY_DIR>
                 -G "${CMAKE_GENERATOR}" "-DBLAH_ATLAS_HOST_OUTPUT=${host_output}"
                 "-DBLAH_ATLAS_JSON_INCLUDE_DIR=${BLAH_ATLAS_JSON_INCLUDE_DIR}"
+                "-DFETCHCONTENT_SOURCE_DIR_GLM=${glm_host_source}"
                 -DCMAKE_BUILD_TYPE=Release ${host_make_program} ${host_compiler}
             BUILD_COMMAND "${CMAKE_COMMAND}" --build <BINARY_DIR> --config Release
             BUILD_BYPRODUCTS "${host_executable}"

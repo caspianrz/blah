@@ -1,5 +1,6 @@
 cmake_minimum_required(VERSION 4.0.0)
 project(blah)
+include(cmake/GLM.cmake)
 
 # C++ version
 set(CMAKE_CXX_STANDARD 17)
@@ -145,7 +146,7 @@ else()
 	target_include_directories(blah PRIVATE ${BLAH_SDL3_INCLUDE})
 endif()
 
-target_link_libraries(blah PRIVATE ${LIBS})
+target_link_libraries(blah PUBLIC blah_glm PRIVATE ${LIBS})
 
 # toggle options
 if (BLAH_NO_FUNCTIONAL)

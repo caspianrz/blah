@@ -497,6 +497,10 @@ void Material::set_value(const char *name, const Mat4x4f &value) {
 	set_value(name, &value.m11, 16);
 }
 
+void Material::set_value(const char *name, const Mat4 &value) {
+	set_value(name, glm::value_ptr(value), 16);
+}
+
 void Material::set_value(const char *name, const Vector<float> &value) {
 	set_value(name, value.data(), value.size());
 }
@@ -519,6 +523,11 @@ void Material::set_value(const char *name, const Vector<Mat3x2f> &value) {
 
 void Material::set_value(const char *name, const Vector<Mat4x4f> &value) {
 	set_value(name, (float *) value.data(), value.size() * 16);
+}
+
+void Material::set_value(const char *name, const Vector<Mat4> &value) {
+	if (value.size() > 0)
+		set_value(name, glm::value_ptr(value[0]), value.size() * 16);
 }
 
 const float *Material::get_value(const char *name, i64 *length) const {

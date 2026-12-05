@@ -20,9 +20,9 @@ int main()
         auto target = App::backbuffer();
         target->clear(Color::black);
 
-        auto center = Vec2f(target->width(), target->height()) / 2;
-        auto rotation = Time::seconds * Calc::TAU;
-        auto transform = Mat3x2f::create_transform(center, Vec2f::zero, Vec2f::one, rotation);
+        auto center = Vec2(target->width(), target->height()) / 2.f;
+        auto rotation = float(Time::seconds) * Math::tau;
+        auto transform = Math::affine(center, Vec2(0), Vec2(1), rotation);
 
         batch.push_matrix(transform);
         batch.rect(Rectf(-32, -32, 64, 64), Color::red);
@@ -52,6 +52,58 @@ int main()
 `RendererType::None` lets Blah choose the backend. On Windows it prefers D3D11, then D3D12, when enabled. Otherwise it prefers OpenGL, then Metal, then Vulkan, among the enabled backends. D3D12 is opt-in and requires Windows 10 or later. Metal is opt-in and requires an SDL3 build with the Metal GPU driver on an Apple platform.
 
 Additional renderers can be added by implementing the [renderer interface](src/internal/blah_renderer.h).
+
+#### 2D math
+
+Include `<blah_math.h>` for renderer-independent math and `<blah_geometry.h>`
+for shape queries. `<blah.h>` includes both. Link the `blah` CMake target so
+GLM's pinned headers and configuration are consistent across translation units.
+Initialize GLM vectors and matrices explicitly, for example `Vec2(0)` and
+`Mat3(1)`.
+
+| API | Use |
+| --- | --- |
+| `Vec2`, `IVec2`, `UVec2`, `Mat2`, `Mat3` | Packed GLM aliases for 2D vectors, linear transforms, and affine transforms |
+| `Vec4`, `Mat4` | Packed rendering and color data |
+| `dot`, `cross`, `length`, `distance`, `normalize` | Vector measurements. Normalizing zero returns zero |
+| `rotate`, `perpendicular`, `angle`, `signed_angle`, `project`, `reflect` | Direction and angle operations. Zero axes project to zero and zero normals leave the vector unchanged |
+| `translation`, `rotation`, `scaling`, `around_pivot`, `affine` | Build and compose affine transforms. `affine(position, pivot, scale, angle)` maps the local pivot to position |
+| `determinant`, `transpose`, `try_inverse` | Matrix operations. The checked inverse returns an empty optional for a singular matrix or an inverse outside float range |
+| `transform_point`, `transform_direction`, `local_to_world`, `world_to_local` | Affine coordinate conversion. Directions ignore translation |
+| `orthographic`, `world_to_screen`, `screen_to_world`, `screen_to_viewport`, `viewport_to_screen` | Map world coordinates through clip space to screen pixels or normalized viewport coordinates. Checked conversions return an empty optional for degenerate inputs |
+| `radians`, `degrees`, `wrap_angle`, `lerp_angle`, `lerp`, `smoothstep`, `clamp`, `nearly_equal` | Angle conversion, interpolation, and comparisons |
+
+Functions in the table are in `Blah::Math`. Matrices use column vectors and
+`matrix[column][row]` indexing. `parent * child` applies the child's transform
+first. Angles use radians, with positive rotation turning +X toward +Y. Blah's
+top-left screen origin and downward +Y axis make positive rotation appear
+clockwise on screen. Viewport coordinates run from (0, 0) at top-left to (1, 1)
+at bottom-right. These conversions allow coordinates outside the viewport.
+`wrap_angle` returns angles in [-pi, pi), and `lerp_angle` follows the shortest
+arc.
+
+`Math::Rectangle`, `Math::Circle`, and `Math::Segment` reuse `Rectf`, `Circlef`,
+and `Linef`. `AABB` stores ordered minimum and maximum corners. `OBB` stores a
+center, nonnegative half extents, and an angle in radians. A `Ray` takes any
+direction length, with zero direction representing a point. `Polygon` borrows a
+vertex array for a simple boundary in either winding. Geometry functions accept
+finite coordinates and include boundary contact. The overloads provide point
+containment, shape overlap, closest points on segments, transformed rectangle
+bounds, and first-hit intersections for segments and rays. Parallel infinite
+lines return an empty optional. Collinear segment hits return the first shared
+point along the first segment.
+
+The batch stack accepts and returns `Mat3`. Existing `Vec2f` drawing calls
+interoperate with the packed vector types. Use
+`Math::embed_affine(projection)` to submit a 2D projection with the explicit
+`Batch::render(target, matrix)` overload. Orthographic projection maps the 2D
+plane to clip z = 0. Batch converts canonical clip depth [-w, w] to [0, w] for
+Direct3D and SDL GPU. SDL GPU manages its backend viewport orientation.
+
+The batch vertex shader declares a row-major Slang uniform and multiplies a row
+vector by it. This consumes the same packed bytes as a GLM column-major
+`Mat4` multiplying a column vector on the CPU. Materials upload those floats
+directly, and the renderer handles uniform buffer packing.
 
 #### Building shaders
 

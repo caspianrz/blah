@@ -622,12 +622,14 @@ namespace Blah {
 		void set_value(const char *name, const Vec4f &value);
 		void set_value(const char *name, const Mat3x2f &value);
 		void set_value(const char *name, const Mat4x4f &value);
+		void set_value(const char *name, const Mat4 &value);
 		void set_value(const char *name, const Vector<float> &value);
 		void set_value(const char *name, const Vector<Vec2f> &value);
 		void set_value(const char *name, const Vector<Vec3f> &value);
 		void set_value(const char *name, const Vector<Vec4f> &value);
 		void set_value(const char *name, const Vector<Mat3x2f> &value);
 		void set_value(const char *name, const Vector<Mat4x4f> &value);
+		void set_value(const char *name, const Vector<Mat4> &value);
 
 		// Gets a pointer to the values of the given Uniform, or nullptr if it
 		// doesn't exist.

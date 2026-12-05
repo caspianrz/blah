@@ -3,6 +3,7 @@
 #include <blah_app.h>
 #include <blah_batch.h>
 #include <blah_calc.h>
+#include <blah_geometry.h>
 
 using namespace Blah;
 
@@ -14,27 +15,23 @@ namespace {
 		{3, VertexType::UByte4, true},
 	});
 
-	Vec2f batch_shape_intersection(const Vec2f &p0, const Vec2f &p1,
-								   const Vec2f &q0, const Vec2f &q1) {
-		const auto aa = p1 - p0;
-		const auto bb = q0 - q1;
-		const auto cc = q0 - p0;
-		const auto t =
-			(bb.x * cc.y - bb.y * cc.x) / (aa.y * bb.x - aa.x * bb.y);
-
-		return Vec2f(p0.x + t * (p1.x - p0.x), p0.y + t * (p1.y - p0.y));
+	Vec2f batch_shape_intersection(Vec2f p0, Vec2f p1, Vec2f q0, Vec2f q1) {
+		return Math::intersect_lines(p0, p1, q0, q1).value_or(Vec2(p0));
 	}
 } // namespace
 
 #define MAKE_VERTEX(vert, mat, px, py, tx, ty, c, m, w, f, cast)               \
-	(vert)->pos.x = cast(((px) * (mat).m11) + ((py) * (mat).m21) + (mat).m31); \
-	(vert)->pos.y = cast(((px) * (mat).m12) + ((py) * (mat).m22) + (mat).m32); \
-	(vert)->tex.x = (tx);                                                      \
-	(vert)->tex.y = m_batch.flip_vertically ? 1.0f - (ty) : (ty);              \
-	(vert)->col	  = c;                                                         \
-	(vert)->mult  = m;                                                         \
-	(vert)->wash  = w;                                                         \
-	(vert)->fill  = f;
+	{                                                                          \
+		const auto transformed = Math::transform_point((mat), {(px), (py)});   \
+		(vert)->pos.x		   = cast(transformed.x);                          \
+		(vert)->pos.y		   = cast(transformed.y);                          \
+		(vert)->tex.x		   = (tx);                                         \
+		(vert)->tex.y		   = m_batch.flip_vertically ? 1.0f - (ty) : (ty); \
+		(vert)->col			   = c;                                            \
+		(vert)->mult		   = m;                                            \
+		(vert)->wash		   = w;                                            \
+		(vert)->fill		   = f;                                            \
+	}
 
 #define PUSH_QUAD(px0, py0, px1, py1, px2, py2, px3, py3, tx0, ty0, tx1, ty1,  \
 				  tx2, ty2, tx3, ty3, col0, col1, col2, col3, mult, fill,      \
@@ -124,21 +121,21 @@ namespace {
 		INSERT_BATCH(variable);                                                \
 	m_batch.variable = variable;
 
-void Batch::push_matrix(const Mat3x2f &matrix, bool absolute) {
+void Batch::push_matrix(const Mat3 &matrix, bool absolute) {
 	m_matrix_stack.push_back(m_matrix);
 	if (absolute)
 		m_matrix = matrix;
 	else
-		m_matrix = matrix * m_matrix;
+		m_matrix = m_matrix * matrix;
 }
 
-Mat3x2f Batch::pop_matrix() {
+Mat3 Batch::pop_matrix() {
 	auto was = m_matrix;
 	m_matrix = m_matrix_stack.pop();
 	return was;
 }
 
-Mat3x2f Batch::peek_matrix() const {
+Mat3 Batch::peek_matrix() const {
 	return m_matrix;
 }
 
@@ -280,12 +277,12 @@ void Batch::set_sampler(const TextureSampler &sampler) {
 
 void Batch::render(const TargetRef &target) {
 	TargetRef ref = (target ? target : App::backbuffer());
-	render(ref, Mat4x4f::create_ortho_offcenter(0, (float) ref->width(),
-												(float) ref->height(), 0, 0.01f,
-												1000.0f));
+	const auto projection = Math::orthographic(Vec2(0), Vec2(float(ref->width()), float(ref->height())));
+	if (projection)
+		render(ref, Math::embed_affine(*projection));
 }
 
-void Batch::render(const TargetRef &target, const Mat4x4f &matrix) {
+void Batch::render(const TargetRef &target, const Mat4 &matrix) {
 	// nothing to draw
 	if ((m_batches.size() <= 0 && m_batch.elements <= 0) ||
 		m_indices.size() <= 0)
@@ -317,23 +314,31 @@ void Batch::render(const TargetRef &target, const Mat4x4f &matrix) {
 	pass.depth			= Compare::None;
 	pass.cull			= Cull::None;
 
+	// SDL GPU provides the API-specific viewport orientation. Convert the
+	// canonical OpenGL depth interval for backends that clip against [0, w].
+	Mat4 clip_matrix = matrix;
+	if (App::renderer().type != RendererType::OpenGL) {
+		for (glm::length_t col = 0; col < 4; ++col)
+			clip_matrix[col][2] = .5f * (matrix[col][2] + matrix[col][3]);
+	}
+
 	// render batches
 	for (int i = 0, n = m_batches.size(); i < n; i++) {
 		// remaining elements in the current batch
 		if (m_batch_insert == i && m_batch.elements > 0)
-			render_single_batch(pass, m_batch, matrix);
+			render_single_batch(pass, m_batch, clip_matrix);
 
 		// render the batch
-		render_single_batch(pass, m_batches[i], matrix);
+		render_single_batch(pass, m_batches[i], clip_matrix);
 	}
 
 	// remaining elements in the current batch
 	if (m_batch_insert == m_batches.size() && m_batch.elements > 0)
-		render_single_batch(pass, m_batch, matrix);
+		render_single_batch(pass, m_batch, clip_matrix);
 }
 
 void Batch::render_single_batch(DrawCall &pass, const DrawBatch &b,
-								const Mat4x4f &matrix) {
+								const Mat4 &matrix) {
 	// get the material
 	pass.material = b.material;
 	if (!pass.material)
@@ -365,7 +370,7 @@ void Batch::render_single_batch(DrawCall &pass, const DrawBatch &b,
 }
 
 void Batch::clear() {
-	m_matrix	 = Mat3x2f::identity;
+	m_matrix	 = Mat3(1);
 	m_color_mode = ColorMode::Normal;
 	m_tex_mult	 = 255;
 	m_tex_wash	 = 0;
@@ -504,15 +509,11 @@ void Batch::tri_line(const Vec2f &a, const Vec2f &b, const Vec2f &c, float t,
 	// Detect if the thickness of the line fills the entire shape
 	// (in which case, draw a triangle instead)
 
-	const float len_ab = (a - b).length();
-	const float len_bc = (b - c).length();
-	const float len_ca = (c - a).length();
+	const Vec2f off_ab = -Math::perpendicular(Math::normalize(b - a)) * t;
+	const Vec2f off_bc = -Math::perpendicular(Math::normalize(c - b)) * t;
+	const Vec2f off_ca = -Math::perpendicular(Math::normalize(a - c)) * t;
 
-	const auto off_ab = ((b - a) / len_ab).turn_left() * t;
-	const auto off_bc = ((c - b) / len_bc).turn_left() * t;
-	const auto off_ca = ((a - c) / len_ca).turn_left() * t;
-
-	const auto aa = batch_shape_intersection(a + off_ca, a + off_ca, a + off_ab,
+	const auto aa = batch_shape_intersection(c + off_ca, a + off_ca, a + off_ab,
 											 b + off_ab);
 	const auto bb = batch_shape_intersection(a + off_ab, b + off_ab, b + off_bc,
 											 c + off_bc);
@@ -778,15 +779,10 @@ void Batch::quad_line(const Vec2f &a, const Vec2f &b, const Vec2f &c,
 	// Detect if the thickness of the line fills the entire shape
 	// (in which case, draw a quad instead)
 
-	const float len_ab = (a - b).length();
-	const float len_bc = (b - c).length();
-	const float len_cd = (c - d).length();
-	const float len_da = (d - a).length();
-
-	const auto off_ab = ((b - a) / len_ab).turn_left() * t;
-	const auto off_bc = ((c - b) / len_bc).turn_left() * t;
-	const auto off_cd = ((d - c) / len_cd).turn_left() * t;
-	const auto off_da = ((a - d) / len_da).turn_left() * t;
+	const Vec2f off_ab = -Math::perpendicular(Math::normalize(b - a)) * t;
+	const Vec2f off_bc = -Math::perpendicular(Math::normalize(c - b)) * t;
+	const Vec2f off_cd = -Math::perpendicular(Math::normalize(d - c)) * t;
+	const Vec2f off_da = -Math::perpendicular(Math::normalize(a - d)) * t;
 
 	const auto aa = batch_shape_intersection(d + off_da, a + off_da, a + off_ab,
 											 b + off_ab);
@@ -834,7 +830,7 @@ void Batch::tex(const TextureRef &texture, const Vec2f &pos, Color color) {
 void Batch::tex(const TextureRef &texture, const Vec2f &pos,
 				const Vec2f &origin, const Vec2f &scale, float rotation,
 				Color color) {
-	push_matrix(Mat3x2f::create_transform(pos, origin, scale, rotation));
+	push_matrix(Math::affine(pos, origin, scale, rotation));
 
 	set_texture(texture);
 
@@ -850,7 +846,7 @@ void Batch::tex(const TextureRef &texture, const Vec2f &pos,
 void Batch::tex(const TextureRef &texture, const Rectf &clip, const Vec2f &pos,
 				const Vec2f &origin, const Vec2f &scale, float rotation,
 				Color color) {
-	push_matrix(Mat3x2f::create_transform(pos, origin, scale, rotation));
+	push_matrix(Math::affine(pos, origin, scale, rotation));
 
 	set_texture(texture);
 
@@ -891,7 +887,7 @@ void Batch::tex(const Subtexture &sub, const Vec2f &pos, Color color) {
 
 void Batch::tex(const Subtexture &sub, const Vec2f &pos, const Vec2f &origin,
 				const Vec2f &scale, float rotation, Color color) {
-	push_matrix(Mat3x2f::create_transform(pos, origin, scale, rotation));
+	push_matrix(Math::affine(pos, origin, scale, rotation));
 
 	if (!sub.texture) {
 		PUSH_QUAD(sub.draw_coords[0].x, sub.draw_coords[0].y,
@@ -928,8 +924,7 @@ void Batch::str(const SpriteFont &font, const String &text, const Vec2f &pos,
 
 void Batch::str(const SpriteFont &font, const String &text, const Vec2f &pos,
 				const Vec2f &justify, float size, Color color) {
-	push_matrix(Mat3x2f::create_scale(size / font.size) *
-				Mat3x2f::create_translation(pos));
+	push_matrix(Math::translation(pos) * Math::scaling(size / font.size));
 
 	Vec2f offset = Vec2f(0, font.ascent + font.descent);
 	if (justify.x != 0)

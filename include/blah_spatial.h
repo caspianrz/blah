@@ -2,16 +2,15 @@
 
 #include <blah_calc.h>
 #include <blah_common.h>
+#include <blah_math.h>
 
 namespace Blah {
 	static constexpr double epsilon = 0.000001;
 
 	template<class T>
-	struct Vec2;
+	struct LegacyVec2;
 	template<class T>
 	struct Vec3;
-	template<class T>
-	struct Vec4;
 	template<class T>
 	struct Mat3x2;
 	template<class T>
@@ -25,14 +24,14 @@ namespace Blah {
 	template<class T>
 	struct Circle;
 
-	using Vec2f	  = Vec2<float>;
-	using Vec2d	  = Vec2<double>;
-	using Vec2i	  = Vec2<int>;
-	using Point	  = Vec2<int>;
+	using Vec2f	  = LegacyVec2<float>;
+	using Vec2d	  = LegacyVec2<double>;
+	using Vec2i	  = LegacyVec2<int>;
+	using Point	  = LegacyVec2<int>;
 	using Vec3f	  = Vec3<float>;
 	using Vec3d	  = Vec3<double>;
-	using Vec4f	  = Vec4<float>;
-	using Vec4d	  = Vec4<double>;
+	using Vec4f      = Vec4;
+	using Vec4d      = glm::vec<4, double, glm::packed_highp>;
 	using Mat3x2f = Mat3x2<float>;
 	using Mat3x2d = Mat3x2<double>;
 	using Mat4x4f = Mat4x4<float>;
@@ -48,83 +47,91 @@ namespace Blah {
 	using Circled = Circle<double>;
 
 	template<class T>
-	struct Vec2 {
+	struct LegacyVec2 {
 		T x;
 		T y;
 
-		constexpr Vec2();
+		constexpr LegacyVec2();
+		template<class K>
+		constexpr LegacyVec2(const glm::vec<2, K, glm::packed_highp> &vector)
+			: x(static_cast<T>(vector.x)), y(static_cast<T>(vector.y)) {}
+
+		constexpr operator glm::vec<2, T, glm::packed_highp>() const {
+			return {x, y};
+		}
+
 
 		template<class X, class Y>
-		constexpr Vec2(X x, Y y);
+		constexpr LegacyVec2(X x, Y y);
 
 		template<class K>
-		constexpr Vec2(const Vec2<K> &vector);
+		constexpr LegacyVec2(const LegacyVec2<K> &vector);
 
-		constexpr Vec2	operator+(const Vec2 &rhs) const;
-		constexpr Vec2	operator-(const Vec2 &rhs) const;
-		constexpr Vec2	operator/(const T rhs) const;
-		constexpr Vec2	operator*(const T rhs) const;
-		constexpr Vec2	operator*(const Vec2 &rhs);
-		constexpr Vec2	operator-() const;
-		constexpr Vec2 &operator+=(const Vec2 &rhs);
-		constexpr Vec2 &operator-=(const Vec2 &rhs);
-		constexpr Vec2 &operator/=(const Vec2 &rhs);
-		constexpr Vec2 &operator*=(const Vec2 &rhs);
-		constexpr Vec2 &operator/=(T rhs);
-		constexpr Vec2 &operator*=(T rhs);
-		constexpr bool	operator==(const Vec2 &rhs) const;
-		constexpr bool	operator!=(const Vec2 &rhs) const;
+		constexpr LegacyVec2	operator+(const LegacyVec2 &rhs) const;
+		constexpr LegacyVec2	operator-(const LegacyVec2 &rhs) const;
+		constexpr LegacyVec2	operator/(const T rhs) const;
+		constexpr LegacyVec2	operator*(const T rhs) const;
+		constexpr LegacyVec2	operator*(const LegacyVec2 &rhs);
+		constexpr LegacyVec2	operator-() const;
+		constexpr LegacyVec2 &operator+=(const LegacyVec2 &rhs);
+		constexpr LegacyVec2 &operator-=(const LegacyVec2 &rhs);
+		constexpr LegacyVec2 &operator/=(const LegacyVec2 &rhs);
+		constexpr LegacyVec2 &operator*=(const LegacyVec2 &rhs);
+		constexpr LegacyVec2 &operator/=(T rhs);
+		constexpr LegacyVec2 &operator*=(T rhs);
+		constexpr bool	operator==(const LegacyVec2 &rhs) const;
+		constexpr bool	operator!=(const LegacyVec2 &rhs) const;
 
-		constexpr Vec2		  abs() const;
-		Vec2				  normal() const;
-		constexpr Vec2		  turn_right() const;
-		constexpr Vec2		  turn_left() const;
+		constexpr LegacyVec2		  abs() const;
+		LegacyVec2				  normal() const;
+		constexpr LegacyVec2		  turn_right() const;
+		constexpr LegacyVec2		  turn_left() const;
 		T					  length() const;
 		constexpr T			  length_squared() const;
 		T					  angle() const;
-		static constexpr T	  dot(const Vec2 &a, const Vec2 &b);
-		static constexpr Vec2 transform(const Vec2		&vec,
+		static constexpr T	  dot(const LegacyVec2 &a, const LegacyVec2 &b);
+		static constexpr LegacyVec2 transform(const LegacyVec2		&vec,
 										const Mat3x2<T> &matrix);
-		static constexpr Vec2 transform_normal(const Vec2	   &vec,
+		static constexpr LegacyVec2 transform_normal(const LegacyVec2	   &vec,
 											   const Mat3x2<T> &matrix);
-		static Vec2			  from_angle(T radians, T length = 1);
-		static constexpr Vec2 approach(const Vec2 &t, const Vec2 &target,
+		static LegacyVec2			  from_angle(T radians, T length = 1);
+		static constexpr LegacyVec2 approach(const LegacyVec2 &t, const LegacyVec2 &target,
 									   T delta);
-		static constexpr Vec2 lerp(const Vec2 &a, const Vec2 &b, T t);
-		static constexpr Vec2 lerp_bezier(const Vec2 &a, const Vec2 &b,
-										  const Vec2 &end, T t);
-		static constexpr Vec2 lerp_bezier(const Vec2 &a, const Vec2 &b,
-										  const Vec2 &c, const Vec2 &end, T t);
-		static constexpr Vec2 reflect(const Vec2 &vector, const Vec2 &normal);
-		static constexpr Vec2 min(const Vec2 &a, const Vec2 &b);
-		static constexpr Vec2 max(const Vec2 &a, const Vec2 &b);
+		static constexpr LegacyVec2 lerp(const LegacyVec2 &a, const LegacyVec2 &b, T t);
+		static constexpr LegacyVec2 lerp_bezier(const LegacyVec2 &a, const LegacyVec2 &b,
+										  const LegacyVec2 &end, T t);
+		static constexpr LegacyVec2 lerp_bezier(const LegacyVec2 &a, const LegacyVec2 &b,
+										  const LegacyVec2 &c, const LegacyVec2 &end, T t);
+		static constexpr LegacyVec2 reflect(const LegacyVec2 &vector, const LegacyVec2 &normal);
+		static constexpr LegacyVec2 min(const LegacyVec2 &a, const LegacyVec2 &b);
+		static constexpr LegacyVec2 max(const LegacyVec2 &a, const LegacyVec2 &b);
 
-		static const Vec2 unit_x;
-		static const Vec2 unit_y;
-		static const Vec2 right;
-		static const Vec2 up;
-		static const Vec2 down;
-		static const Vec2 left;
-		static const Vec2 zero;
-		static const Vec2 one;
+		static const LegacyVec2 unit_x;
+		static const LegacyVec2 unit_y;
+		static const LegacyVec2 right;
+		static const LegacyVec2 up;
+		static const LegacyVec2 down;
+		static const LegacyVec2 left;
+		static const LegacyVec2 zero;
+		static const LegacyVec2 one;
 	};
 
 	template<class T>
-	const Vec2<T> Vec2<T>::unit_x = Vec2<T>(1, 0);
+	const LegacyVec2<T> LegacyVec2<T>::unit_x = LegacyVec2<T>(1, 0);
 	template<class T>
-	const Vec2<T> Vec2<T>::unit_y = Vec2<T>(0, 1);
+	const LegacyVec2<T> LegacyVec2<T>::unit_y = LegacyVec2<T>(0, 1);
 	template<class T>
-	const Vec2<T> Vec2<T>::right = Vec2<T>(1, 0);
+	const LegacyVec2<T> LegacyVec2<T>::right = LegacyVec2<T>(1, 0);
 	template<class T>
-	const Vec2<T> Vec2<T>::up = Vec2<T>(0, -1);
+	const LegacyVec2<T> LegacyVec2<T>::up = LegacyVec2<T>(0, -1);
 	template<class T>
-	const Vec2<T> Vec2<T>::down = Vec2<T>(0, 1);
+	const LegacyVec2<T> LegacyVec2<T>::down = LegacyVec2<T>(0, 1);
 	template<class T>
-	const Vec2<T> Vec2<T>::left = Vec2<T>(-1, 0);
+	const LegacyVec2<T> LegacyVec2<T>::left = LegacyVec2<T>(-1, 0);
 	template<class T>
-	const Vec2<T> Vec2<T>::zero = Vec2<T>(0, 0);
+	const LegacyVec2<T> LegacyVec2<T>::zero = LegacyVec2<T>(0, 0);
 	template<class T>
-	const Vec2<T> Vec2<T>::one = Vec2<T>(1, 1);
+	const LegacyVec2<T> LegacyVec2<T>::one = LegacyVec2<T>(1, 1);
 
 	template<class T>
 	struct Vec3 {
@@ -150,21 +157,6 @@ namespace Blah {
 		static constexpr Vec3 cross(const Vec3 &a, const Vec3 &b);
 	};
 
-	template<class T>
-	struct Vec4 {
-		T x;
-		T y;
-		T z;
-		T w;
-
-		constexpr Vec4();
-
-		template<class X, class Y, class Z, class W>
-		constexpr Vec4(X x, Y y, Z z, W w);
-
-		template<class K>
-		constexpr Vec4(const Vec4<K> &vector);
-	};
 
 	template<class T>
 	struct Rect {
@@ -182,10 +174,10 @@ namespace Blah {
 		template<class K>
 		constexpr Rect(const Rect<K> &rect);
 
-		constexpr Rect	operator+(const Vec2<T> &rhs) const;
-		constexpr Rect	operator-(const Vec2<T> &rhs) const;
-		constexpr Rect &operator+=(const Vec2<T> &rhs);
-		constexpr Rect &operator-=(const Vec2<T> &rhs);
+		constexpr Rect	operator+(const LegacyVec2<T> &rhs) const;
+		constexpr Rect	operator-(const LegacyVec2<T> &rhs) const;
+		constexpr Rect &operator+=(const LegacyVec2<T> &rhs);
+		constexpr Rect &operator-=(const LegacyVec2<T> &rhs);
 		constexpr bool	operator==(const Rect &rhs) const;
 		constexpr bool	operator!=(const Rect &rhs) const;
 
@@ -193,37 +185,37 @@ namespace Blah {
 		constexpr T		  right() const;
 		constexpr T		  top() const;
 		constexpr T		  bottom() const;
-		constexpr Vec2<T> center() const;
+		constexpr LegacyVec2<T> center() const;
 		constexpr T		  center_x() const;
 		constexpr T		  center_y() const;
-		constexpr Vec2<T> top_left() const;
-		constexpr Vec2<T> top_right() const;
-		constexpr Vec2<T> bottom_right() const;
-		constexpr Vec2<T> bottom_left() const;
-		constexpr Vec2<T> center_left() const;
-		constexpr Vec2<T> center_right() const;
-		constexpr Vec2<T> middle_top() const;
-		constexpr Vec2<T> middle_bottom() const;
+		constexpr LegacyVec2<T> top_left() const;
+		constexpr LegacyVec2<T> top_right() const;
+		constexpr LegacyVec2<T> bottom_right() const;
+		constexpr LegacyVec2<T> bottom_left() const;
+		constexpr LegacyVec2<T> center_left() const;
+		constexpr LegacyVec2<T> center_right() const;
+		constexpr LegacyVec2<T> middle_top() const;
+		constexpr LegacyVec2<T> middle_bottom() const;
 		constexpr Line<T> left_line() const;
 		constexpr Line<T> right_line() const;
 		constexpr Line<T> top_line() const;
 		constexpr Line<T> bottom_line() const;
 
-		constexpr bool	  contains(const Vec2<T> &pt) const;
+		constexpr bool	  contains(const LegacyVec2<T> &pt) const;
 		constexpr bool	  contains(const Rect &rect) const;
 		constexpr bool	  overlaps(const Rect &rect) const;
 		constexpr Rect	  overlap_rect(const Rect &other) const;
 		constexpr bool	  intersects(const Line<T> &line) const;
 		constexpr bool	  intersects(const Line<T> &line,
-									 Vec2<T>	   *out_intersection_point) const;
-		constexpr bool	  intersects(const Vec2<T> &line_from,
-									 const Vec2<T> &line_to) const;
-		constexpr bool	  intersects(const Vec2<T> &line_from,
-									 const Vec2<T> &line_to,
-									 Vec2<T>	   *out_intersection_point) const;
-		constexpr Vec2<T> intersection_point(const Line<T> &line) const;
-		constexpr Vec2<T> intersection_point(const Vec2<T> &line_from,
-											 const Vec2<T> &line_to) const;
+									 LegacyVec2<T>	   *out_intersection_point) const;
+		constexpr bool	  intersects(const LegacyVec2<T> &line_from,
+									 const LegacyVec2<T> &line_to) const;
+		constexpr bool	  intersects(const LegacyVec2<T> &line_from,
+									 const LegacyVec2<T> &line_to,
+									 LegacyVec2<T>	   *out_intersection_point) const;
+		constexpr LegacyVec2<T> intersection_point(const Line<T> &line) const;
+		constexpr LegacyVec2<T> intersection_point(const LegacyVec2<T> &line_from,
+											 const LegacyVec2<T> &line_to) const;
 
 		constexpr Rect scale(T s) const;
 		constexpr Rect scale(T sx, T sy) const;
@@ -236,65 +228,65 @@ namespace Blah {
 		//		1001  1000  1010
 		//	0000 = inside rectangle, all others refer to sectors relative to the
 		//rectangle
-		constexpr u8 get_sector(const Vec2<T> &pt) const;
+		constexpr u8 get_sector(const LegacyVec2<T> &pt) const;
 
 		static constexpr Rect transform(const Rect		&rect,
 										const Mat3x2<T> &matrix);
-		static constexpr Rect from_points(const Vec2<T> &from,
-										  const Vec2<T> &to);
+		static constexpr Rect from_points(const LegacyVec2<T> &from,
+										  const LegacyVec2<T> &to);
 	};
 
 	template<class T>
 	struct Circle {
-		Vec2<T> center;
+		LegacyVec2<T> center;
 		T		radius;
 
 		constexpr Circle();
 		constexpr Circle(T x, T y, T radius);
-		constexpr Circle(const Vec2<T> &center, T radius);
+		constexpr Circle(const LegacyVec2<T> &center, T radius);
 
 		template<class K>
 		constexpr Circle(const Circle<K> &circle);
 
-		constexpr void project(const Vec2<T> &axis, T *min, T *max) const;
+		constexpr void project(const LegacyVec2<T> &axis, T *min, T *max) const;
 	};
 
 	template<class T>
 	struct Quad {
-		Vec2<T> a;
-		Vec2<T> b;
-		Vec2<T> c;
-		Vec2<T> d;
+		LegacyVec2<T> a;
+		LegacyVec2<T> b;
+		LegacyVec2<T> c;
+		LegacyVec2<T> d;
 
 		constexpr Quad();
-		constexpr Quad(const Vec2<T> &a, const Vec2<T> &b, const Vec2<T> &c,
-					   const Vec2<T> &d);
+		constexpr Quad(const LegacyVec2<T> &a, const LegacyVec2<T> &b, const LegacyVec2<T> &c,
+					   const LegacyVec2<T> &d);
 
-		constexpr void project(const Vec2<T> &axis, T *min, T *max) const;
+		constexpr void project(const LegacyVec2<T> &axis, T *min, T *max) const;
 	};
 
 	template<class T>
 	struct Line {
-		Vec2<T> a;
-		Vec2<T> b;
+		LegacyVec2<T> a;
+		LegacyVec2<T> b;
 
 		constexpr Line();
-		constexpr Line(const Vec2<T> &a, const Vec2<T> &b);
+		constexpr Line(const LegacyVec2<T> &a, const LegacyVec2<T> &b);
 		constexpr Line(T x0, T y0, T x1, T y1);
 
 		constexpr Rect<T> bounds() const;
-		constexpr Vec2<T> closest_point(const Vec2<T> &pt) const;
+		constexpr LegacyVec2<T> closest_point(const LegacyVec2<T> &pt) const;
 		constexpr bool
 		intersects(const Rect<T> &rect,
-				   Vec2<T>		 *out_intersection_point = nullptr) const;
+				   LegacyVec2<T>		 *out_intersection_point = nullptr) const;
 		constexpr bool
 		intersects(const Line<T> &line,
-				   Vec2<T>		 *out_intersection_point = nullptr) const;
+				   LegacyVec2<T>		 *out_intersection_point = nullptr) const;
 
-		constexpr void project(const Vec2<T> &axis, T *min, T *max) const;
+		constexpr void project(const LegacyVec2<T> &axis, T *min, T *max) const;
 
-		constexpr Line operator+(const Vec2<T> &rhs) const;
-		constexpr Line operator-(const Vec2<T> &rhs) const;
+		constexpr Line operator+(const LegacyVec2<T> &rhs) const;
+		constexpr Line operator-(const LegacyVec2<T> &rhs) const;
 	};
 
 	template<class T>
@@ -317,21 +309,21 @@ namespace Blah {
 		constexpr Mat3x2 invert() const;
 		T				 scaling_factor() const;
 
-		static constexpr Mat3x2 create_translation(const Vec2<T> &position);
+		static constexpr Mat3x2 create_translation(const LegacyVec2<T> &position);
 		static constexpr Mat3x2 create_translation(T x, T y);
 		static constexpr Mat3x2 create_scale(T scale);
 		static constexpr Mat3x2 create_scale(T x, T y);
-		static constexpr Mat3x2 create_scale(const Vec2<T> &scale);
+		static constexpr Mat3x2 create_scale(const LegacyVec2<T> &scale);
 		static constexpr Mat3x2 create_scale(T				scale,
-											 const Vec2<T> &center_point);
-		static constexpr Mat3x2 create_scale(const Vec2<T> &scale,
-											 const Vec2<T> &center_point);
+											 const LegacyVec2<T> &center_point);
+		static constexpr Mat3x2 create_scale(const LegacyVec2<T> &scale,
+											 const LegacyVec2<T> &center_point);
 		static constexpr Mat3x2 create_scale(T scale_x, T scale_y,
-											 const Vec2<T> &center_point);
+											 const LegacyVec2<T> &center_point);
 		static Mat3x2			create_rotation(T radians);
-		static Mat3x2			create_transform(const Vec2<T> &position,
-												 const Vec2<T> &origin,
-												 const Vec2<T> &scale, T rotation);
+		static Mat3x2			create_transform(const LegacyVec2<T> &position,
+												 const LegacyVec2<T> &origin,
+												 const LegacyVec2<T> &scale, T rotation);
 		static constexpr Mat3x2 add(const Mat3x2 &a, const Mat3x2 &b);
 		static constexpr Mat3x2 subtract(const Mat3x2 &a, const Mat3x2 &b);
 		static constexpr Mat3x2 multiply(const Mat3x2 &a, const Mat3x2 &b);
@@ -397,159 +389,159 @@ namespace Blah {
 				  1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f);
 
 	template<class T>
-	constexpr Vec2<T>::Vec2() : x(0), y(0) {
+	constexpr LegacyVec2<T>::LegacyVec2() : x(0), y(0) {
 	}
 
 	template<class T>
 	template<class X, class Y>
-	constexpr Vec2<T>::Vec2(X x, Y y) :
+	constexpr LegacyVec2<T>::LegacyVec2(X x, Y y) :
 		x(static_cast<T>(x)), y(static_cast<T>(y)) {
 	}
 
 	template<class T>
 	template<class K>
-	constexpr Vec2<T>::Vec2(const Vec2<K> &vector) :
+	constexpr LegacyVec2<T>::LegacyVec2(const LegacyVec2<K> &vector) :
 		x(static_cast<T>(vector.x)), y(static_cast<T>(vector.y)) {
 	}
 
 	template<class T>
-	constexpr Vec2<T> Vec2<T>::operator+(const Vec2 &rhs) const {
-		return Vec2(x + rhs.x, y + rhs.y);
+	constexpr LegacyVec2<T> LegacyVec2<T>::operator+(const LegacyVec2 &rhs) const {
+		return LegacyVec2(x + rhs.x, y + rhs.y);
 	}
 	template<class T>
-	constexpr Vec2<T> Vec2<T>::operator-(const Vec2 &rhs) const {
-		return Vec2(x - rhs.x, y - rhs.y);
-	}
-
-	template<class T>
-	constexpr Vec2<T> Vec2<T>::operator-() const {
-		return Vec2(-x, -y);
+	constexpr LegacyVec2<T> LegacyVec2<T>::operator-(const LegacyVec2 &rhs) const {
+		return LegacyVec2(x - rhs.x, y - rhs.y);
 	}
 
 	template<class T>
-	constexpr Vec2<T> Vec2<T>::operator/(const T rhs) const {
-		return Vec2(x / rhs, y / rhs);
+	constexpr LegacyVec2<T> LegacyVec2<T>::operator-() const {
+		return LegacyVec2(-x, -y);
 	}
 
 	template<class T>
-	constexpr Vec2<T> Vec2<T>::operator*(const T rhs) const {
-		return Vec2(x * rhs, y * rhs);
+	constexpr LegacyVec2<T> LegacyVec2<T>::operator/(const T rhs) const {
+		return LegacyVec2(x / rhs, y / rhs);
 	}
 
 	template<class T>
-	constexpr Vec2<T> Vec2<T>::operator*(const Vec2 &rhs) {
-		return Vec2(x * rhs.x, y * rhs.y);
+	constexpr LegacyVec2<T> LegacyVec2<T>::operator*(const T rhs) const {
+		return LegacyVec2(x * rhs, y * rhs);
 	}
 
 	template<class T>
-	constexpr Vec2<T> &Vec2<T>::operator+=(const Vec2 &rhs) {
+	constexpr LegacyVec2<T> LegacyVec2<T>::operator*(const LegacyVec2 &rhs) {
+		return LegacyVec2(x * rhs.x, y * rhs.y);
+	}
+
+	template<class T>
+	constexpr LegacyVec2<T> &LegacyVec2<T>::operator+=(const LegacyVec2 &rhs) {
 		x += rhs.x;
 		y += rhs.y;
 		return *this;
 	}
 
 	template<class T>
-	constexpr Vec2<T> &Vec2<T>::operator-=(const Vec2 &rhs) {
+	constexpr LegacyVec2<T> &LegacyVec2<T>::operator-=(const LegacyVec2 &rhs) {
 		x -= rhs.x;
 		y -= rhs.y;
 		return *this;
 	}
 
 	template<class T>
-	constexpr Vec2<T> &Vec2<T>::operator/=(T rhs) {
+	constexpr LegacyVec2<T> &LegacyVec2<T>::operator/=(T rhs) {
 		x /= rhs;
 		y /= rhs;
 		return *this;
 	}
 
 	template<class T>
-	constexpr Vec2<T> &Vec2<T>::operator*=(const Vec2 &rhs) {
+	constexpr LegacyVec2<T> &LegacyVec2<T>::operator*=(const LegacyVec2 &rhs) {
 		x *= rhs.x;
 		y *= rhs.y;
 		return this;
 	}
 
 	template<class T>
-	constexpr Vec2<T> &Vec2<T>::operator*=(T rhs) {
+	constexpr LegacyVec2<T> &LegacyVec2<T>::operator*=(T rhs) {
 		x *= rhs;
 		y *= rhs;
 		return *this;
 	}
 
 	template<class T>
-	constexpr bool Vec2<T>::operator==(const Vec2 &rhs) const {
+	constexpr bool LegacyVec2<T>::operator==(const LegacyVec2 &rhs) const {
 		return Calc::abs(x - rhs.x) < epsilon && Calc::abs(y - rhs.y) < epsilon;
 	}
 
 	template<class T>
-	constexpr bool Vec2<T>::operator!=(const Vec2 &rhs) const {
+	constexpr bool LegacyVec2<T>::operator!=(const LegacyVec2 &rhs) const {
 		return !(*this == rhs);
 	}
 
 	template<class T>
-	constexpr Vec2<T> Vec2<T>::abs() const {
-		return Vec2(Calc::abs(x), Calc::abs(y));
+	constexpr LegacyVec2<T> LegacyVec2<T>::abs() const {
+		return LegacyVec2(Calc::abs(x), Calc::abs(y));
 	}
 
 	template<class T>
-	Vec2<T> Vec2<T>::normal() const {
+	LegacyVec2<T> LegacyVec2<T>::normal() const {
 		auto len = Calc::sqrt(x * x + y * y);
 		if (len <= 0)
-			return Vec2<T>(0, 0);
-		return Vec2(x / len, y / len);
+			return LegacyVec2<T>(0, 0);
+		return LegacyVec2(x / len, y / len);
 	}
 
 	template<class T>
-	constexpr Vec2<T> Vec2<T>::turn_right() const {
-		return Vec2(-y, x);
+	constexpr LegacyVec2<T> LegacyVec2<T>::turn_right() const {
+		return LegacyVec2(-y, x);
 	}
 
 	template<class T>
-	constexpr Vec2<T> Vec2<T>::turn_left() const {
-		return Vec2(y, -x);
+	constexpr LegacyVec2<T> LegacyVec2<T>::turn_left() const {
+		return LegacyVec2(y, -x);
 	}
 
 	template<class T>
-	T Vec2<T>::length() const {
+	T LegacyVec2<T>::length() const {
 		return static_cast<T>(Calc::sqrt(static_cast<f32>(x * x + y * y)));
 	}
 
 	template<class T>
-	constexpr T Vec2<T>::length_squared() const {
+	constexpr T LegacyVec2<T>::length_squared() const {
 		return x * x + y * y;
 	}
 
 	template<class T>
-	T Vec2<T>::angle() const {
+	T LegacyVec2<T>::angle() const {
 		return Calc::atan2(y, x);
 	}
 
 	template<class T>
-	constexpr T Vec2<T>::dot(const Vec2 &a, const Vec2 &b) {
+	constexpr T LegacyVec2<T>::dot(const LegacyVec2 &a, const LegacyVec2 &b) {
 		return a.x * b.x + a.y * b.y;
 	}
 
 	template<class T>
-	constexpr Vec2<T> Vec2<T>::transform(const Vec2		 &vec,
+	constexpr LegacyVec2<T> LegacyVec2<T>::transform(const LegacyVec2		 &vec,
 										 const Mat3x2<T> &matrix) {
-		return Vec2((vec.x * matrix.m11) + (vec.y * matrix.m21) + matrix.m31,
+		return LegacyVec2((vec.x * matrix.m11) + (vec.y * matrix.m21) + matrix.m31,
 					(vec.x * matrix.m12) + (vec.y * matrix.m22) + matrix.m32);
 	}
 
 	template<class T>
-	constexpr Vec2<T> Vec2<T>::transform_normal(const Vec2		&vec,
+	constexpr LegacyVec2<T> LegacyVec2<T>::transform_normal(const LegacyVec2		&vec,
 												const Mat3x2<T> &matrix) {
-		return Vec2(vec.x * matrix.m11 + vec.y * matrix.m21,
+		return LegacyVec2(vec.x * matrix.m11 + vec.y * matrix.m21,
 					vec.x * matrix.m12 + vec.y * matrix.m22);
 	}
 
 	template<class T>
-	Vec2<T> Vec2<T>::from_angle(T radians, T length) {
-		return Vec2(Calc::cos(radians) * length, Calc::sin(radians) * length);
+	LegacyVec2<T> LegacyVec2<T>::from_angle(T radians, T length) {
+		return LegacyVec2(Calc::cos(radians) * length, Calc::sin(radians) * length);
 	}
 
 	template<class T>
-	constexpr Vec2<T> Vec2<T>::approach(const Vec2 &value, const Vec2 &target,
+	constexpr LegacyVec2<T> LegacyVec2<T>::approach(const LegacyVec2 &value, const LegacyVec2 &target,
 										T delta) {
 		if ((value - target).length_squared() <= delta * delta)
 			return target;
@@ -557,7 +549,7 @@ namespace Blah {
 	}
 
 	template<class T>
-	constexpr Vec2<T> Vec2<T>::lerp(const Vec2 &a, const Vec2 &b, T t) {
+	constexpr LegacyVec2<T> LegacyVec2<T>::lerp(const LegacyVec2 &a, const LegacyVec2 &b, T t) {
 		if (t == 0)
 			return a;
 		else if (t == 1)
@@ -567,33 +559,33 @@ namespace Blah {
 	}
 
 	template<class T>
-	constexpr Vec2<T> Vec2<T>::lerp_bezier(const Vec2 &a, const Vec2 &b,
-										   const Vec2 &end, T t) {
+	constexpr LegacyVec2<T> LegacyVec2<T>::lerp_bezier(const LegacyVec2 &a, const LegacyVec2 &b,
+										   const LegacyVec2 &end, T t) {
 		return lerp(lerp(a, b, t), lerp(b, end, t), t);
 	}
 
 	template<class T>
-	constexpr Vec2<T> Vec2<T>::lerp_bezier(const Vec2 &a, const Vec2 &b,
-										   const Vec2 &c, const Vec2 &end,
+	constexpr LegacyVec2<T> LegacyVec2<T>::lerp_bezier(const LegacyVec2 &a, const LegacyVec2 &b,
+										   const LegacyVec2 &c, const LegacyVec2 &end,
 										   T t) {
 		return lerp_bezier(lerp(a, b, t), lerp(b, c, t), lerp(c, end, t), t);
 	}
 
 	template<class T>
-	constexpr Vec2<T> Vec2<T>::reflect(const Vec2 &vector, const Vec2 &normal) {
+	constexpr LegacyVec2<T> LegacyVec2<T>::reflect(const LegacyVec2 &vector, const LegacyVec2 &normal) {
 		auto dot = vector.x * normal.x + vector.y * normal.y;
-		return Vec2(vector.x - 2 * dot * normal.x,
+		return LegacyVec2(vector.x - 2 * dot * normal.x,
 					vector.y - 2 * dot * normal.y);
 	}
 
 	template<class T>
-	constexpr Vec2<T> Vec2<T>::min(const Vec2 &a, const Vec2 &b) {
-		return Vec2(Calc::min(a.x, b.x), Calc::min(a.y, b.y));
+	constexpr LegacyVec2<T> LegacyVec2<T>::min(const LegacyVec2 &a, const LegacyVec2 &b) {
+		return LegacyVec2(Calc::min(a.x, b.x), Calc::min(a.y, b.y));
 	}
 
 	template<class T>
-	constexpr Vec2<T> Vec2<T>::max(const Vec2 &a, const Vec2 &b) {
-		return Vec2(Calc::max(a.x, b.x), Calc::max(a.y, b.y));
+	constexpr LegacyVec2<T> LegacyVec2<T>::max(const LegacyVec2 &a, const LegacyVec2 &b) {
+		return LegacyVec2(Calc::max(a.x, b.x), Calc::max(a.y, b.y));
 	}
 
 	template<class T>
@@ -645,23 +637,6 @@ namespace Blah {
 					a.x * b.y - a.y * b.x);
 	}
 
-	template<class T>
-	constexpr Vec4<T>::Vec4() : x(0), y(0), z(0), w(0) {
-	}
-
-	template<class T>
-	template<class X, class Y, class Z, class W>
-	constexpr Vec4<T>::Vec4(X x, Y y, Z z, W w) :
-		x(static_cast<T>(x)), y(static_cast<T>(y)), z(static_cast<T>(z)),
-		w(static_cast<T>(w)) {
-	}
-
-	template<class T>
-	template<class K>
-	constexpr Vec4<T>::Vec4(const Vec4<K> &vector) :
-		x(static_cast<T>(vector.x)), y(static_cast<T>(vector.y)),
-		z(static_cast<T>(vector.z)), w(static_cast<T>(vector.w)) {
-	}
 
 	template<class T>
 	constexpr Rect<T>::Rect() : x(0), y(0), w(0), h(0) {
@@ -686,24 +661,24 @@ namespace Blah {
 	}
 
 	template<class T>
-	constexpr Rect<T> Rect<T>::operator+(const Vec2<T> &rhs) const {
+	constexpr Rect<T> Rect<T>::operator+(const LegacyVec2<T> &rhs) const {
 		return Rect(x + rhs.x, y + rhs.y, w, h);
 	}
 
 	template<class T>
-	constexpr Rect<T> Rect<T>::operator-(const Vec2<T> &rhs) const {
+	constexpr Rect<T> Rect<T>::operator-(const LegacyVec2<T> &rhs) const {
 		return Rect(x - rhs.x, y - rhs.y, w, h);
 	}
 
 	template<class T>
-	constexpr Rect<T> &Rect<T>::operator+=(const Vec2<T> &rhs) {
+	constexpr Rect<T> &Rect<T>::operator+=(const LegacyVec2<T> &rhs) {
 		x += rhs.x;
 		y += rhs.y;
 		return *this;
 	}
 
 	template<class T>
-	constexpr Rect<T> &Rect<T>::operator-=(const Vec2<T> &rhs) {
+	constexpr Rect<T> &Rect<T>::operator-=(const LegacyVec2<T> &rhs) {
 		x -= rhs.x;
 		y -= rhs.y;
 		return *this;
@@ -739,8 +714,8 @@ namespace Blah {
 	}
 
 	template<class T>
-	constexpr Vec2<T> Rect<T>::center() const {
-		return Vec2<T>(x + w / 2, y + h / 2);
+	constexpr LegacyVec2<T> Rect<T>::center() const {
+		return LegacyVec2<T>(x + w / 2, y + h / 2);
 	}
 	template<class T>
 	constexpr T Rect<T>::center_x() const {
@@ -752,37 +727,37 @@ namespace Blah {
 	}
 
 	template<class T>
-	constexpr Vec2<T> Rect<T>::top_left() const {
-		return Vec2<T>(x, y);
+	constexpr LegacyVec2<T> Rect<T>::top_left() const {
+		return LegacyVec2<T>(x, y);
 	}
 	template<class T>
-	constexpr Vec2<T> Rect<T>::top_right() const {
-		return Vec2<T>(x + w, y);
+	constexpr LegacyVec2<T> Rect<T>::top_right() const {
+		return LegacyVec2<T>(x + w, y);
 	}
 	template<class T>
-	constexpr Vec2<T> Rect<T>::bottom_right() const {
-		return Vec2<T>(x + w, y + h);
+	constexpr LegacyVec2<T> Rect<T>::bottom_right() const {
+		return LegacyVec2<T>(x + w, y + h);
 	}
 	template<class T>
-	constexpr Vec2<T> Rect<T>::bottom_left() const {
-		return Vec2<T>(x, y + h);
+	constexpr LegacyVec2<T> Rect<T>::bottom_left() const {
+		return LegacyVec2<T>(x, y + h);
 	}
 
 	template<class T>
-	constexpr Vec2<T> Rect<T>::center_left() const {
-		return Vec2<T>(x, y + h / 2);
+	constexpr LegacyVec2<T> Rect<T>::center_left() const {
+		return LegacyVec2<T>(x, y + h / 2);
 	}
 	template<class T>
-	constexpr Vec2<T> Rect<T>::center_right() const {
-		return Vec2<T>(x + w, y + h / 2);
+	constexpr LegacyVec2<T> Rect<T>::center_right() const {
+		return LegacyVec2<T>(x + w, y + h / 2);
 	}
 	template<class T>
-	constexpr Vec2<T> Rect<T>::middle_top() const {
-		return Vec2<T>(x + w / 2, y);
+	constexpr LegacyVec2<T> Rect<T>::middle_top() const {
+		return LegacyVec2<T>(x + w / 2, y);
 	}
 	template<class T>
-	constexpr Vec2<T> Rect<T>::middle_bottom() const {
-		return Vec2<T>(x + w / 2, y + h);
+	constexpr LegacyVec2<T> Rect<T>::middle_bottom() const {
+		return LegacyVec2<T>(x + w / 2, y + h);
 	}
 
 	template<class T>
@@ -803,7 +778,7 @@ namespace Blah {
 	}
 
 	template<class T>
-	constexpr bool Rect<T>::contains(const Vec2<T> &pt) const {
+	constexpr bool Rect<T>::contains(const LegacyVec2<T> &pt) const {
 		return pt.x >= x && pt.x < x + w && pt.y >= y && pt.y < y + h;
 	}
 	template<class T>
@@ -842,39 +817,39 @@ namespace Blah {
 
 	template<class T>
 	constexpr bool Rect<T>::intersects(const Line<T> &line,
-									   Vec2<T> *out_intersection_point) const {
+									   LegacyVec2<T> *out_intersection_point) const {
 		return line.intersects(*this, out_intersection_point);
 	}
 
 	template<class T>
-	constexpr bool Rect<T>::intersects(const Vec2<T> &line_from,
-									   const Vec2<T> &line_to) const {
+	constexpr bool Rect<T>::intersects(const LegacyVec2<T> &line_from,
+									   const LegacyVec2<T> &line_to) const {
 		return intersects(Line<T>(line_from, line_to));
 	}
 
 	template<class T>
-	constexpr bool Rect<T>::intersects(const Vec2<T> &line_from,
-									   const Vec2<T> &line_to,
-									   Vec2<T> *out_intersection_point) const {
+	constexpr bool Rect<T>::intersects(const LegacyVec2<T> &line_from,
+									   const LegacyVec2<T> &line_to,
+									   LegacyVec2<T> *out_intersection_point) const {
 		return intersects(Line<T>(line_from, line_to), out_intersection_point);
 	}
 
 	template<class T>
-	constexpr Vec2<T> Rect<T>::intersection_point(const Line<T> &line) const {
-		Vec2<T> ret;
+	constexpr LegacyVec2<T> Rect<T>::intersection_point(const Line<T> &line) const {
+		LegacyVec2<T> ret;
 		if (line.intersects(*this, &ret))
 			return ret;
-		return Vec2<T>::zero;
+		return LegacyVec2<T>::zero;
 	}
 
 	template<class T>
-	constexpr Vec2<T>
-	Rect<T>::intersection_point(const Vec2<T> &line_from,
-								const Vec2<T> &line_to) const {
-		Vec2<T> ret;
+	constexpr LegacyVec2<T>
+	Rect<T>::intersection_point(const LegacyVec2<T> &line_from,
+								const LegacyVec2<T> &line_to) const {
+		LegacyVec2<T> ret;
 		if (Line<T>(line_from, line_to).intersects(*this, &ret))
 			return ret;
-		return Vec2<T>::zero;
+		return LegacyVec2<T>::zero;
 	}
 
 	template<class T>
@@ -899,7 +874,7 @@ namespace Blah {
 	}
 
 	template<class T>
-	constexpr u8 Rect<T>::get_sector(const Vec2<T> &pt) const {
+	constexpr u8 Rect<T>::get_sector(const LegacyVec2<T> &pt) const {
 		u8 result = 0;
 		if (pt.x < left())
 			result |= 0b0001;
@@ -923,10 +898,10 @@ namespace Blah {
 	}
 
 	template<class T>
-	constexpr Rect<T> Rect<T>::from_points(const Vec2<T> &from,
-										   const Vec2<T> &to) {
-		auto min = Vec2<T>::min(from, to);
-		auto max = Vec2<T>::max(from, to);
+	constexpr Rect<T> Rect<T>::from_points(const LegacyVec2<T> &from,
+										   const LegacyVec2<T> &to) {
+		auto min = LegacyVec2<T>::min(from, to);
+		auto max = LegacyVec2<T>::max(from, to);
 		return Rect<T>(min.x, min.y, max.x - min.x, max.y - min.y);
 	}
 
@@ -935,23 +910,23 @@ namespace Blah {
 	}
 
 	template<class T>
-	constexpr Quad<T>::Quad(const Vec2<T> &a, const Vec2<T> &b,
-							const Vec2<T> &c, const Vec2<T> &d) :
+	constexpr Quad<T>::Quad(const LegacyVec2<T> &a, const LegacyVec2<T> &b,
+							const LegacyVec2<T> &c, const LegacyVec2<T> &d) :
 		a(a), b(b), c(c), d(d) {
 	}
 
 	template<class T>
-	constexpr void Quad<T>::project(const Vec2<T> &axis, T *min, T *max) const {
-		T dot = Vec2<T>::dot(a, axis);
+	constexpr void Quad<T>::project(const LegacyVec2<T> &axis, T *min, T *max) const {
+		T dot = LegacyVec2<T>::dot(a, axis);
 		*min  = dot;
 		*max  = dot;
-		dot	  = Vec2<T>::dot(b, axis);
+		dot	  = LegacyVec2<T>::dot(b, axis);
 		*min  = dot < *min ? dot : *min;
 		*max  = dot > *max ? dot : *max;
-		dot	  = Vec2<T>::dot(c, axis);
+		dot	  = LegacyVec2<T>::dot(c, axis);
 		*min  = dot < *min ? dot : *min;
 		*max  = dot > *max ? dot : *max;
-		dot	  = Vec2<T>::dot(d, axis);
+		dot	  = LegacyVec2<T>::dot(d, axis);
 		*min  = dot < *min ? dot : *min;
 		*max  = dot > *max ? dot : *max;
 	}
@@ -964,23 +939,23 @@ namespace Blah {
 		center(x, y), radius(radius) {
 	}
 	template<class T>
-	constexpr Circle<T>::Circle(const Vec2<T> &center, T radius) :
+	constexpr Circle<T>::Circle(const LegacyVec2<T> &center, T radius) :
 		center(center), radius(radius) {
 	}
 
 	template<class T>
 	template<class K>
 	constexpr Circle<T>::Circle(const Circle<K> &circle) :
-		center(Vec2<T>(static_cast<T>(circle.center.x),
+		center(LegacyVec2<T>(static_cast<T>(circle.center.x),
 					   static_cast<T>(circle.center.y))),
 		radius(static_cast<T>(circle.radius)) {
 	}
 
 	template<class T>
-	constexpr void Circle<T>::project(const Vec2<T> &axis, T *min,
+	constexpr void Circle<T>::project(const LegacyVec2<T> &axis, T *min,
 									  T *max) const {
-		*min = Vec2<T>::dot(center - axis * radius, axis);
-		*max = Vec2<T>::dot(center + axis * radius, axis);
+		*min = LegacyVec2<T>::dot(center - axis * radius, axis);
+		*max = LegacyVec2<T>::dot(center + axis * radius, axis);
 	}
 
 	template<class T>
@@ -992,7 +967,7 @@ namespace Blah {
 	}
 
 	template<class T>
-	constexpr Line<T>::Line(const Vec2<T> &a, const Vec2<T> &b) : a(a), b(b) {
+	constexpr Line<T>::Line(const LegacyVec2<T> &a, const LegacyVec2<T> &b) : a(a), b(b) {
 	}
 
 	template<class T>
@@ -1001,10 +976,10 @@ namespace Blah {
 	}
 
 	template<class T>
-	constexpr Vec2<T> Line<T>::closest_point(const Vec2<T> &pt) const {
+	constexpr LegacyVec2<T> Line<T>::closest_point(const LegacyVec2<T> &pt) const {
 		auto v = b - a;
 		auto w = pt - a;
-		auto t = Vec2<T>::dot(w, v) / (v.x * v.x + v.y * v.y);
+		auto t = LegacyVec2<T>::dot(w, v) / (v.x * v.x + v.y * v.y);
 		if (t < 0)
 			t = 0;
 		else if (t > 1)
@@ -1014,7 +989,7 @@ namespace Blah {
 
 	template<class T>
 	constexpr bool Line<T>::intersects(const Rect<T> &rect,
-									   Vec2<T> *out_intersection_point) const {
+									   LegacyVec2<T> *out_intersection_point) const {
 		u8 ca = rect.get_sector(a);
 		u8 cb = rect.get_sector(b);
 
@@ -1048,9 +1023,9 @@ namespace Blah {
 
 	template<class T>
 	constexpr bool Line<T>::intersects(const Line<T> &line,
-									   Vec2<T> *out_intersection_point) const {
-		Vec2<T> e			 = b - a;
-		Vec2<T> d			 = line.b - line.a;
+									   LegacyVec2<T> *out_intersection_point) const {
+		LegacyVec2<T> e			 = b - a;
+		LegacyVec2<T> d			 = line.b - line.a;
 		T		e_dot_d_perp = e.x * d.y - e.y * d.x;
 
 		// if e dot d == 0, it means the lines are parallel
@@ -1058,7 +1033,7 @@ namespace Blah {
 		if (e_dot_d_perp > -epsilon && e_dot_d_perp < epsilon)
 			return false;
 
-		Vec2<T> c = line.a - a;
+		LegacyVec2<T> c = line.a - a;
 		T		t = (c.x * d.y - c.y * d.x) / e_dot_d_perp;
 		if (t < 0 || t > 1)
 			return false;
@@ -1074,7 +1049,7 @@ namespace Blah {
 	}
 
 	template<class T>
-	constexpr void Line<T>::project(const Vec2<T> &axis, T *min, T *max) const {
+	constexpr void Line<T>::project(const LegacyVec2<T> &axis, T *min, T *max) const {
 		T dot = a.x * axis.x + a.y * axis.y;
 		*min  = dot;
 		*max  = dot;
@@ -1084,12 +1059,12 @@ namespace Blah {
 	}
 
 	template<class T>
-	constexpr Line<T> Line<T>::operator+(const Vec2<T> &rhs) const {
+	constexpr Line<T> Line<T>::operator+(const LegacyVec2<T> &rhs) const {
 		return Line(a + rhs, b + rhs);
 	}
 
 	template<class T>
-	constexpr Line<T> Line<T>::operator-(const Vec2<T> &rhs) const {
+	constexpr Line<T> Line<T>::operator-(const LegacyVec2<T> &rhs) const {
 		return Line(a - rhs, b - rhs);
 	}
 
@@ -1127,7 +1102,7 @@ namespace Blah {
 	}
 
 	template<class T>
-	constexpr Mat3x2<T> Mat3x2<T>::create_translation(const Vec2<T> &position) {
+	constexpr Mat3x2<T> Mat3x2<T>::create_translation(const LegacyVec2<T> &position) {
 		return Mat3x2(1, 0, 0, 1, position.x, position.y);
 	}
 
@@ -1147,13 +1122,13 @@ namespace Blah {
 	}
 
 	template<class T>
-	constexpr Mat3x2<T> Mat3x2<T>::create_scale(const Vec2<T> &scale) {
+	constexpr Mat3x2<T> Mat3x2<T>::create_scale(const LegacyVec2<T> &scale) {
 		return Mat3x2(scale.x, 0, 0, scale.y, 0, 0);
 	}
 
 	template<class T>
 	constexpr Mat3x2<T> Mat3x2<T>::create_scale(T			   scale,
-												const Vec2<T> &center_point) {
+												const LegacyVec2<T> &center_point) {
 		auto tx = center_point.x * (1 - scale);
 		auto ty = center_point.y * (1 - scale);
 
@@ -1168,8 +1143,8 @@ namespace Blah {
 	}
 
 	template<class T>
-	constexpr Mat3x2<T> Mat3x2<T>::create_scale(const Vec2<T> &scale,
-												const Vec2<T> &center_point) {
+	constexpr Mat3x2<T> Mat3x2<T>::create_scale(const LegacyVec2<T> &scale,
+												const LegacyVec2<T> &center_point) {
 		auto tx = center_point.x * (1 - scale.x);
 		auto ty = center_point.y * (1 - scale.y);
 
@@ -1185,7 +1160,7 @@ namespace Blah {
 
 	template<class T>
 	constexpr Mat3x2<T> Mat3x2<T>::create_scale(T scale_x, T scale_y,
-												const Vec2<T> &center_point) {
+												const LegacyVec2<T> &center_point) {
 		auto tx = center_point.x * (1 - scale_x);
 		auto ty = center_point.y * (1 - scale_y);
 
@@ -1207,9 +1182,9 @@ namespace Blah {
 	}
 
 	template<class T>
-	Mat3x2<T> Mat3x2<T>::create_transform(const Vec2<T> &position,
-										  const Vec2<T> &origin,
-										  const Vec2<T> &scale, T rotation) {
+	Mat3x2<T> Mat3x2<T>::create_transform(const LegacyVec2<T> &position,
+										  const LegacyVec2<T> &origin,
+										  const LegacyVec2<T> &scale, T rotation) {
 		Mat3x2<T> matrix = identity;
 		if (origin.x != 0 || origin.y != 0)
 			matrix = create_translation(-origin.x, -origin.y);

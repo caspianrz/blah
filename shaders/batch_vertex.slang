@@ -18,6 +18,7 @@ struct BatchVaryings
 [[vk::binding(0, 1)]]
 cbuffer BatchTransform : register(b0)
 {
+    // The row-vector product interprets packed GLM columns as shader rows.
     row_major float4x4 u_matrix;
 };
 
@@ -26,9 +27,6 @@ BatchVaryings vs_main(BatchVertex input)
 {
     BatchVaryings output;
     output.position = mul(float4(input.position, 0, 1), u_matrix);
-#ifdef BLAH_SDL_GPU
-    output.position.z = clamp(output.position.z, 0.0, output.position.w);
-#endif
     output.uv = input.uv;
     output.color = input.color;
     output.mask = input.mask;
