@@ -3,6 +3,7 @@
 #include "blah_internal.h"
 #include "blah_platform.h"
 #include "blah_renderer.h"
+#include "blah_resource_platform.h"
 #include <blah_compiled_shader.h>
 #include <blah_common.h>
 #include <stddef.h>
@@ -396,6 +397,17 @@ namespace Blah {
 
 		// state
 		void *context;
+#ifndef __EMSCRIPTEN__
+		GLuint timer_query = 0;
+		bool timer_pending = false, timer_active = false;
+		ResourceClock::time_point next_timer{};
+		void (APIENTRY *gen_queries)(GLsizei, GLuint *) = nullptr;
+		void (APIENTRY *delete_queries)(GLsizei, const GLuint *) = nullptr;
+		void (APIENTRY *begin_query)(GLenum, GLuint) = nullptr;
+		void (APIENTRY *end_query)(GLenum) = nullptr;
+		void (APIENTRY *query_status)(GLuint, GLenum, GLuint *) = nullptr;
+		void (APIENTRY *query_result)(GLuint, GLenum, std::uint64_t *) = nullptr;
+#endif
 
 		// info
 		int max_color_attachments;
@@ -1213,9 +1225,39 @@ namespace Blah {
 		gl.GetIntegerv(0x8872, &max_texture_image_units);
 		gl.GetIntegerv(0x0D33, &max_texture_size);
 
-		// log
-		Log::info("OpenGL %s, %s", gl.GetString(GL_VERSION),
-				  gl.GetString(GL_RENDERER));
+		// Copy identifiers while the renderer owns the current context.
+#ifdef __EMSCRIPTEN__
+		hardware.graphics_api = "WebGL";
+#else
+		hardware.graphics_api = "OpenGL";
+#endif
+		auto &adapter = hardware.active_adapter.emplace();
+		if (const auto *name = gl.GetString(GL_RENDERER); name && *name)
+			adapter.name = reinterpret_cast<const char *>(name);
+		if (const auto *vendor = gl.GetString(GL_VENDOR); vendor && *vendor)
+			adapter.vendor = reinterpret_cast<const char *>(vendor);
+		if (const auto *version = gl.GetString(GL_VERSION); version && *version)
+			hardware.api_version = reinterpret_cast<const char *>(version);
+#ifndef __EMSCRIPTEN__
+		int major = 0, minor = 0;
+		if (hardware.api_version && std::sscanf(hardware.api_version->c_str(), "%d.%d", &major, &minor) == 2 &&
+			(major > 3 || (major == 3 && minor >= 3))) {
+			gen_queries = reinterpret_cast<decltype(gen_queries)>(Platform::gl_get_func("glGenQueries"));
+			delete_queries = reinterpret_cast<decltype(delete_queries)>(Platform::gl_get_func("glDeleteQueries"));
+			begin_query = reinterpret_cast<decltype(begin_query)>(Platform::gl_get_func("glBeginQuery"));
+			end_query = reinterpret_cast<decltype(end_query)>(Platform::gl_get_func("glEndQuery"));
+			query_status = reinterpret_cast<decltype(query_status)>(Platform::gl_get_func("glGetQueryObjectuiv"));
+			query_result = reinterpret_cast<decltype(query_result)>(Platform::gl_get_func("glGetQueryObjectui64v"));
+			if (gen_queries && delete_queries && begin_query && end_query && query_status && query_result)
+				gen_queries(1, &timer_query);
+		}
+#endif
+		if (max_color_attachments > 0)
+			hardware.max_color_attachments = static_cast<unsigned>(max_color_attachments);
+		if (max_samples >= 0)
+			hardware.max_samples = static_cast<unsigned>(max_samples);
+		Log::info("OpenGL %s, %s", hardware.api_version.value_or("unknown").c_str(),
+				  adapter.name.value_or("unknown").c_str());
 
 		// don't include row padding
 		gl.PixelStorei(GL_PACK_ALIGNMENT, 1);
@@ -1234,6 +1276,10 @@ namespace Blah {
 	}
 
 	void Renderer_OpenGL::shutdown() {
+#ifndef __EMSCRIPTEN__
+		if (timer_query)
+			delete_queries(1, &timer_query);
+#endif
 		Platform::gl_context_destroy(context);
 		context = nullptr;
 	}
@@ -1241,8 +1287,36 @@ namespace Blah {
 	void Renderer_OpenGL::update() {
 	}
 	void Renderer_OpenGL::before_render() {
+#ifndef __EMSCRIPTEN__
+		if (!timer_query)
+			return;
+		// Poll the previously submitted result. A busy GPU never stalls the render loop.
+		if (timer_pending) {
+			GLuint available = 0;
+			query_status(timer_query, 0x8867, &available); // GL_QUERY_RESULT_AVAILABLE
+			if (!available)
+				return;
+			std::uint64_t elapsed = 0;
+			query_result(timer_query, 0x8866, &elapsed); // GL_QUERY_RESULT
+			ResourcePlatform::submit_gpu_time(elapsed);
+			timer_pending = false;
+		}
+		const auto now = ResourceClock::now();
+		if (now >= next_timer) {
+			begin_query(0x88BF, timer_query); // GL_TIME_ELAPSED
+			timer_active = true;
+			next_timer = now + std::chrono::milliseconds(250);
+		}
+#endif
 	}
 	void Renderer_OpenGL::after_render() {
+#ifndef __EMSCRIPTEN__
+		if (timer_active) {
+			end_query(0x88BF); // GL_TIME_ELAPSED
+			timer_active = false;
+			timer_pending = true;
+		}
+#endif
 	}
 
 	TextureRef Renderer_OpenGL::create_texture(int width, int height,
@@ -1563,6 +1637,7 @@ Blah::Renderer *Blah::Renderer::try_make_opengl() {
 #else // BLAH_RENDERER_OPENGL
 
 #include "blah_renderer.h"
+#include "blah_resource_platform.h"
 Blah::Renderer *Blah::Renderer::try_make_opengl() {
 	return nullptr;
 }

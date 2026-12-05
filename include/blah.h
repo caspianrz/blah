@@ -11,6 +11,8 @@
 #include "blah_filesystem.h"
 #include "blah_font.h"
 #include "blah_graphics.h"
+#include "blah_hardware.h"
+#include "blah_resource_monitor.h"
 #include "blah_geometry.h"
 #include "blah_image.h"
 #include "blah_input.h"

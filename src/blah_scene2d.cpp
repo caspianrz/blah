@@ -1,5 +1,6 @@
 #include <blah_scene2d.h>
 
+#include <exception>
 #include <atomic>
 #include <stdexcept>
 

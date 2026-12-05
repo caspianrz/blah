@@ -3,12 +3,15 @@
 #include <blah_app.h>
 #include <blah_color.h>
 #include <blah_graphics.h>
+#include <blah_hardware.h>
 
 namespace Blah {
 	class Renderer {
 	  public:
 		// Renderer Info, should be assigned during init
 		RendererInfo info;
+		GpuHardwareInfo hardware;
+		std::optional<std::uint64_t> hardware_adapter_key;
 
 		// Default Shader for the Batcher, should be created in init
 		ShaderRef default_batcher_shader;

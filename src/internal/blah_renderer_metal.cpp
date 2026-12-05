@@ -406,8 +406,14 @@ namespace Blah {
 		const auto data = CompiledShaders::batch_shader_data(info.type);
 		default_batcher_shader = create_shader(&data);
 		const auto properties = SDL_GetGPUDeviceProperties(gpu->handle);
-		Log::info("Metal %s",
-				  SDL_GetStringProperty(properties, SDL_PROP_GPU_DEVICE_NAME_STRING, ""));
+		hardware.graphics_api = "Metal";
+		if (const auto *name = SDL_GetStringProperty(properties, SDL_PROP_GPU_DEVICE_NAME_STRING, nullptr);
+			name && *name)
+			hardware.active_adapter.emplace().name = name;
+		if (const auto *driver = SDL_GetStringProperty(properties, SDL_PROP_GPU_DEVICE_DRIVER_VERSION_STRING, nullptr);
+			driver && *driver)
+			hardware.driver_version = driver;
+		Log::info("Metal %s", hardware.active_adapter ? hardware.active_adapter->name->c_str() : "");
 		return static_cast<bool>(default_batcher_shader);
 	}
 

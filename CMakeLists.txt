@@ -34,6 +34,42 @@ add_library(blah
 	src/internal/blah_platform.cpp
 )
 
+target_sources(blah PRIVATE src/blah_hardware.cpp)
+target_sources(blah PRIVATE src/blah_resource_monitor.cpp)
+if(EMSCRIPTEN)
+	target_sources(blah PRIVATE src/internal/resources/web.cpp)
+else()
+	find_package(Threads REQUIRED)
+	target_link_libraries(blah PRIVATE Threads::Threads)
+	if(WIN32)
+		target_sources(blah PRIVATE src/internal/resources/windows.cpp)
+		target_link_libraries(blah PRIVATE psapi pdh powrprof)
+	elseif(APPLE)
+		target_sources(blah PRIVATE src/internal/resources/macos.cpp)
+	elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+		target_sources(blah PRIVATE src/internal/resources/linux.cpp)
+	else()
+		target_sources(blah PRIVATE src/internal/resources/generic.cpp)
+	endif()
+endif()
+
+set(hardware_dir src/internal/hardware)
+if(EMSCRIPTEN)
+	target_sources(blah PRIVATE ${hardware_dir}/blah_hardware_web.cpp)
+elseif(WIN32)
+	target_sources(blah PRIVATE ${hardware_dir}/blah_hardware_windows.cpp)
+	target_link_libraries(blah PRIVATE dxgi advapi32)
+elseif(APPLE)
+	enable_language(OBJCXX)
+	target_sources(blah PRIVATE ${hardware_dir}/blah_hardware_macos.mm ${hardware_dir}/blah_hardware_posix.cpp)
+	set_property(TARGET blah PROPERTY OBJCXX_STANDARD 17)
+	target_link_libraries(blah PRIVATE "-framework Foundation" "-framework Metal")
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+	target_sources(blah PRIVATE ${hardware_dir}/blah_hardware_linux.cpp ${hardware_dir}/blah_hardware_posix.cpp)
+else()
+	target_sources(blah PRIVATE ${hardware_dir}/blah_hardware_generic.cpp)
+endif()
+
 target_include_directories(blah
 	PUBLIC
 	$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>

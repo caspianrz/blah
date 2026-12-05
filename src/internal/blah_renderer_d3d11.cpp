@@ -16,6 +16,7 @@
 #include <d3d11.h>
 #include <d3dcompiler.h>
 #include <windows.h>
+#include "hardware/blah_hardware_windows.h"
 
 // shorthand to our internal state
 #define RENDERER ((Renderer_D3D11 *) Internal::app_renderer())
@@ -720,25 +721,25 @@ namespace Blah {
 		info.max_texture_size	= D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION;
 		info.origin_bottom_left = false;
 
-		// Print Driver Info
+		hardware.graphics_api = "Direct3D 11";
+		const auto feature_level = device->GetFeatureLevel();
+		hardware.max_texture_size = feature_level >= D3D_FEATURE_LEVEL_11_0 ? 16384 :
+			feature_level >= D3D_FEATURE_LEVEL_10_0 ? 8192 :
+			feature_level >= D3D_FEATURE_LEVEL_9_3 ? 4096 : 2048;
 		{
-			IDXGIDevice		 *dxgi_device;
-			IDXGIAdapter	 *dxgi_adapter;
-			DXGI_ADAPTER_DESC adapter_desc;
-
-			hr = device->QueryInterface(__uuidof(IDXGIDevice),
-										(void **) &dxgi_device);
-
-			if (SUCCEEDED(hr)) {
-				dxgi_device->GetAdapter(&dxgi_adapter);
-				dxgi_adapter->GetDesc(&adapter_desc);
-
-				Log::info("D3D11 %ls", adapter_desc.Description);
-
+			IDXGIDevice *dxgi_device = nullptr;
+			IDXGIAdapter *dxgi_adapter = nullptr;
+			DXGI_ADAPTER_DESC adapter_desc{};
+			if (SUCCEEDED(device->QueryInterface(IID_PPV_ARGS(&dxgi_device)))) {
+				if (SUCCEEDED(dxgi_device->GetAdapter(&dxgi_adapter))) {
+					if (SUCCEEDED(dxgi_adapter->GetDesc(&adapter_desc))) {
+						hardware.active_adapter = HardwarePlatform::describe_adapter(adapter_desc);
+						hardware_adapter_key = HardwarePlatform::adapter_key(adapter_desc.AdapterLuid);
+						Log::info("D3D11 %ls", adapter_desc.Description);
+					}
+					dxgi_adapter->Release();
+				}
 				dxgi_device->Release();
-				dxgi_adapter->Release();
-			} else {
-				Log::info("D3D11");
 			}
 		}
 

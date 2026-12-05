@@ -10,6 +10,7 @@
 #include <d3d12shader.h>
 #include <d3dcompiler.h>
 #include <dxgi1_4.h>
+#include "hardware/blah_hardware_windows.h"
 #include <wrl/client.h>
 #include <algorithm>
 #include <array>
@@ -426,12 +427,20 @@ namespace Blah {
 
 		factory->MakeWindowAssociation(window, DXGI_MWA_NO_ALT_ENTER);
 
+		hardware.graphics_api = "Direct3D 12";
 		ComPtr<IDXGIAdapter> adapter;
 		DXGI_ADAPTER_DESC adapter_desc;
 		if (SUCCEEDED(
 				factory->EnumAdapterByLuid(device->GetAdapterLuid(), IID_PPV_ARGS(&adapter))) &&
-			SUCCEEDED(adapter->GetDesc(&adapter_desc)))
+			SUCCEEDED(adapter->GetDesc(&adapter_desc))) {
+			hardware.active_adapter = HardwarePlatform::describe_adapter(adapter_desc);
+			hardware_adapter_key = HardwarePlatform::adapter_key(adapter_desc.AdapterLuid);
+			D3D12_FEATURE_DATA_ARCHITECTURE architecture{};
+			if (device->GetNodeCount() == 1 &&
+				SUCCEEDED(device->CheckFeatureSupport(D3D12_FEATURE_ARCHITECTURE, &architecture, sizeof(architecture))))
+				hardware.active_adapter->unified_memory = architecture.UMA != FALSE;
 			Log::info("D3D12 %ls", adapter_desc.Description);
+		}
 
 		return true;
 	}

@@ -236,3 +236,22 @@ The browser schedules frames through `requestAnimationFrame`. Fixed timestep
 updates accumulate elapsed time without sleeping on the browser thread, and
 `App::exit()` cancels the loop and runs the shutdown callback. Browser filesystem
 writes are temporary unless the application configures persistence.
+
+## Host hardware detection
+
+Include `blah_hardware.h` or `blah.h`. Call `HardwareInfo::refresh()` during startup or from a worker, then read the latest snapshot with `HardwareInfo::query()`. Refresh gathers host data and can perform system and filesystem I/O. Snapshot reads perform no probes. There is no background polling. Report the calling thread's affinity by refreshing on that thread.
+
+To include the game and save volumes, pass the paths already resolved by the application:
+
+```cpp
+// From the application's startup callback.
+const char *game = Blah::App::path();
+const char *save = Blah::App::user_path();
+Blah::HardwareInfo::refresh(
+    game ? std::filesystem::u8path(game) : std::filesystem::path{},
+    save ? std::filesystem::u8path(save) : std::filesystem::path{});
+const auto hardware = Blah::HardwareInfo::query();
+Blah::HardwareInfo::log_diagnostics();
+```
+
+Later refreshes sample the same volumes. For a different existing path, use `HardwareInfo::storage(path)`. Optional fields are empty when the probe cannot obtain a value. The renderer publishes its active adapter and capabilities with its normal initialization. OS inventory can expose additional adapters, and SDL GPU or browser backends may withhold memory figures. Shared GPU memory is reported separately from dedicated memory. The browser's concurrency hint and WebAssembly linear memory ceiling describe the browser environment. Host and virtual filesystem capacities can be unavailable in the browser.

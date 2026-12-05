@@ -1,10 +1,12 @@
 #include "internal/blah_internal.h"
 #include "internal/blah_platform.h"
 #include "internal/blah_renderer.h"
+#include "internal/hardware/blah_hardware_platform.h"
 
 #include <blah_app.h>
 #include <blah_common.h>
 #include <blah_time.h>
+#include <blah_resource_monitor.h>
 
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
@@ -145,6 +147,12 @@ bool App::run(const Config *c) {
 		}
 	}
 
+	auto &graphics = app_renderer_api->hardware;
+	graphics.instancing = app_renderer_api->info.instancing;
+	if (!graphics.max_texture_size && app_renderer_api->info.max_texture_size > 0)
+		graphics.max_texture_size = static_cast<unsigned>(app_renderer_api->info.max_texture_size);
+	HardwarePlatform::publish_renderer(std::move(graphics), app_renderer_api->hardware_adapter_key);
+
 	// apply default flags
 	Platform::set_app_flags(app_flags);
 	app_renderer_api->set_app_flags(app_flags);
@@ -162,6 +170,15 @@ bool App::run(const Config *c) {
 
 	// display window
 	Platform::ready();
+
+	ResourceConfig resources;
+	const auto volume_path = [](const char *path) {
+		return path ? std::filesystem::u8path(path) : std::filesystem::path{};
+	};
+	resources.game_path = volume_path(App::path());
+	resources.save_path = volume_path(App::user_path());
+	ResourceMonitor::initialize(std::move(resources));
+	ResourceMonitor::start();
 
 	// Begin main loop
 #ifdef __EMSCRIPTEN__
@@ -280,6 +297,8 @@ void Internal::app_step() {
 		Internal::trim_sprite_textures();
 #endif
 		Platform::present();
+		ResourceMonitor::update(is_fixed_timestep ? app_config.target_framerate
+											   : app_config.resource_frame_budget_fps);
 	}
 
 	// Update audio
@@ -298,12 +317,14 @@ void Internal::app_step() {
 }
 
 void Internal::app_shutdown() {
+	ResourceMonitor::shutdown();
 	// shutdown systems
 #ifdef BLAH_TEXTURE_ATLASES
 	Internal::reset_sprite_assets();
 #endif
 	Internal::input_shutdown();
 	if (app_renderer_api) {
+		HardwarePlatform::publish_renderer({});
 		app_renderer_api->shutdown();
 		delete app_renderer_api;
 		app_renderer_api = nullptr;

@@ -48,6 +48,10 @@ namespace Blah {
 		// defaults to 60.
 		int target_framerate = 60;
 
+		// Reference rate for host frame-budget metrics in variable-timestep applications.
+		// Zero leaves missed intervals and spikes unavailable outside fixed timestep.
+		int resource_frame_budget_fps = 0;
+
 		// The expected freqeuncy of audio files and how quickly to play audio.
 		int audio_frequency_in_Hz = 44100;
 
