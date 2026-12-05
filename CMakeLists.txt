@@ -16,6 +16,8 @@ add_library(blah
 	src/blah_graphics.cpp
 	src/blah_string.cpp
 	src/blah_batch.cpp
+	src/blah_scene2d.cpp
+	src/blah_scene2d_render.cpp
 	src/blah_spritefont.cpp
 	src/blah_subtexture.cpp
 	src/blah_aseprite.cpp
