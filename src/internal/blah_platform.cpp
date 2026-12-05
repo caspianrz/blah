@@ -239,6 +239,7 @@ void Platform::update(InputState &state) {
 				btn = MouseButton::Middle;
 
 			state.mouse.on_press(btn);
+			state.mouse_emulated_by_touch |= event.button.which == SDL_TOUCH_MOUSEID;
 		} else if (event.type == SDL_EVENT_MOUSE_BUTTON_UP) {
 			MouseButton btn = MouseButton::None;
 			if (event.button.button == SDL_BUTTON_LEFT)
@@ -249,6 +250,9 @@ void Platform::update(InputState &state) {
 				btn = MouseButton::Middle;
 
 			state.mouse.on_release(btn);
+			state.mouse_emulated_by_touch |= event.button.which == SDL_TOUCH_MOUSEID;
+		} else if (event.type == SDL_EVENT_MOUSE_MOTION) {
+			state.mouse_emulated_by_touch |= event.motion.which == SDL_TOUCH_MOUSEID;
 		} else if (event.type == SDL_EVENT_MOUSE_WHEEL) {
 			state.mouse.wheel = Point(event.wheel.x, event.wheel.y);
 		}
@@ -261,6 +265,27 @@ void Platform::update(InputState &state) {
 				state.keyboard.on_release((Key) event.key.scancode);
 		} else if (event.type == SDL_EVENT_TEXT_INPUT) {
 			state.keyboard.text += event.text.text;
+			state.keyboard.composition.text.clear();
+			state.keyboard.composition.changed = true;
+		} else if (event.type == SDL_EVENT_TEXT_EDITING) {
+			auto &composition = state.keyboard.composition;
+			composition.text = event.edit.text;
+			composition.start = event.edit.start;
+			composition.length = event.edit.length;
+			composition.changed = true;
+		} else if (event.type == SDL_EVENT_FINGER_DOWN || event.type == SDL_EVENT_FINGER_UP ||
+			event.type == SDL_EVENT_FINGER_MOTION || event.type == SDL_EVENT_FINGER_CANCELED) {
+			const auto &finger = event.tfinger;
+			if (finger.touchID != SDL_MOUSE_TOUCHID) {
+				auto type = TouchEvent::Type::move;
+				if (event.type == SDL_EVENT_FINGER_DOWN)
+					type = TouchEvent::Type::press;
+				else if (event.type == SDL_EVENT_FINGER_UP)
+					type = TouchEvent::Type::release;
+				else if (event.type == SDL_EVENT_FINGER_CANCELED)
+					type = TouchEvent::Type::cancel;
+				state.touch_events.push_back({type, finger.touchID, finger.fingerID, {finger.x, finger.y}});
+			}
 		}
 		// Joystick Controller
 		else if (event.type == SDL_EVENT_JOYSTICK_ADDED) {

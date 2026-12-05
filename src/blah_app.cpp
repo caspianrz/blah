@@ -4,6 +4,7 @@
 #include "internal/hardware/blah_hardware_platform.h"
 
 #include <blah_app.h>
+#include <blah_scene_manager.h>
 #include <blah_common.h>
 #include <blah_time.h>
 #include <blah_resource_monitor.h>
@@ -18,6 +19,7 @@ using namespace Blah;
 namespace {
 	// Global App State
 	Config	  app_config;
+	std::unique_ptr<SceneManager> app_scenes;
 	bool	  app_is_running	   = false;
 	bool	  app_is_exiting	   = false;
 	bool	  app_is_audio_running = false;
@@ -195,6 +197,12 @@ bool App::run(const Config *c) {
 	return true;
 }
 
+SceneManager &App::scenes() {
+	if (!app_scenes)
+		app_scenes = std::make_unique<SceneManager>();
+	return *app_scenes;
+}
+
 bool App::is_running() {
 	return app_is_running;
 }
@@ -207,6 +215,12 @@ void Internal::app_step() {
 		app_renderer_api->update();
 		if (app_config.on_update != nullptr)
 			app_config.on_update();
+		if (app_config.automatic_scenes && app_scenes) {
+			const Point size(App::backbuffer()->width(), App::backbuffer()->height());
+			app_scenes->resize(size.x, size.y);
+			app_scenes->poll_input();
+			app_scenes->update(Time::delta);
+		}
 	};
 
 	bool is_fixed_timestep = App::get_flag(Flags::FixedTimestep);
@@ -291,6 +305,8 @@ void Internal::app_step() {
 		app_renderer_api->before_render();
 		if (app_config.on_render != nullptr)
 			app_config.on_render();
+		if (app_config.automatic_scenes && app_scenes)
+			app_scenes->render();
 		app_renderer_api->after_render();
 		Internal::end_render_stats();
 #if defined(BLAH_TEXTURE_ATLASES) && defined(BLAH_NO_SHARED_PTR)
@@ -317,6 +333,10 @@ void Internal::app_step() {
 }
 
 void Internal::app_shutdown() {
+	if (app_scenes) {
+		app_scenes->shutdown();
+		app_scenes.reset();
+	}
 	ResourceMonitor::shutdown();
 	// shutdown systems
 #ifdef BLAH_TEXTURE_ATLASES

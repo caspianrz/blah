@@ -21,6 +21,11 @@
 #include "blah_spatial.h"
 #include "blah_scene2d.h"
 #include "blah_scene2d_render.h"
+#include "blah_scene2d_drawables.h"
+#include "blah_scene2d_animation.h"
+#include "blah_scene2d_input.h"
+#include "blah_scene2d_layout.h"
+#include "blah_scene_manager.h"
 #ifdef BLAH_TEXTURE_ATLASES
 #include "blah_sprite_asset.h"
 #endif

@@ -5,6 +5,7 @@
 #include <blah_spatial.h>
 
 namespace Blah {
+	class SceneManager;
 	// Application Event Functions
 	using AppEventFn = Func<void>;
 
@@ -79,10 +80,14 @@ namespace Blah {
 		// Callback when the application logs info/warning/errors
 		// Defaults to printf.
 		AppLogFn on_log = nullptr;
+
+		bool automatic_scenes = true;
 	};
 
 	// Application
 	namespace App {
+		SceneManager &scenes();
+
 		// Runs the application
 		bool run(const Config *config);
 

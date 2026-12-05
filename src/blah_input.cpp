@@ -57,6 +57,9 @@ void Internal::input_step_state() {
 
 	Input::state.mouse.wheel = Point::zero;
 	Input::state.keyboard.text.clear();
+	Input::state.keyboard.composition.changed = false;
+	Input::state.touch_events.clear();
+	Input::state.mouse_emulated_by_touch = false;
 
 	for (int i = 0; i < Input::max_controllers; i++) {
 		ControllerState &controller = Input::state.controllers[i];
