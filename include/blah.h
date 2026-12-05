@@ -13,6 +13,7 @@
 #include "blah_graphics.h"
 #include "blah_hardware.h"
 #include "blah_resource_monitor.h"
+#include "blah_resource_manager.h"
 #include "blah_geometry.h"
 #include "blah_image.h"
 #include "blah_input.h"
@@ -21,6 +22,11 @@
 #include "blah_spatial.h"
 #include "blah_scene2d.h"
 #include "blah_scene2d_render.h"
+#include "blah_scene2d_drawables.h"
+#include "blah_scene2d_animation.h"
+#include "blah_scene2d_input.h"
+#include "blah_scene2d_layout.h"
+#include "blah_scene_manager.h"
 #ifdef BLAH_TEXTURE_ATLASES
 #include "blah_sprite_asset.h"
 #endif

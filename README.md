@@ -255,3 +255,9 @@ Blah::HardwareInfo::log_diagnostics();
 ```
 
 Later refreshes sample the same volumes. For a different existing path, use `HardwareInfo::storage(path)`. Optional fields are empty when the probe cannot obtain a value. The renderer publishes its active adapter and capabilities with its normal initialization. OS inventory can expose additional adapters, and SDL GPU or browser backends may withhold memory figures. Shared GPU memory is reported separately from dedicated memory. The browser's concurrency hint and WebAssembly linear memory ceiling describe the browser environment. Host and virtual filesystem capacities can be unavailable in the browser.
+
+## Virtual assets and packages
+
+Blah can load the same virtual resource identifiers from loose directories,
+PAK archives, or embedded memory. See the [virtual assets guide](tools/pak/README.md)
+for mount APIs, ResourceManager, the archive format, and CMake packaging.

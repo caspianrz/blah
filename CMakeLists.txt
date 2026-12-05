@@ -17,7 +17,15 @@ add_library(blah
 	src/blah_string.cpp
 	src/blah_batch.cpp
 	src/blah_scene2d.cpp
+	src/blah_scene2d_object.cpp
+	src/blah_scene2d_layers.cpp
+	src/blah_scene2d_input.cpp
+	src/blah_scene2d_layout.cpp
+	src/blah_scene_manager.cpp
+	src/blah_scene2d_transition.cpp
 	src/blah_scene2d_render.cpp
+	src/blah_scene2d_drawables.cpp
+	src/blah_scene2d_animation.cpp
 	src/blah_spritefont.cpp
 	src/blah_subtexture.cpp
 	src/blah_aseprite.cpp
@@ -35,7 +43,11 @@ add_library(blah
 )
 
 target_sources(blah PRIVATE src/blah_hardware.cpp)
-target_sources(blah PRIVATE src/blah_resource_monitor.cpp)
+target_sources(blah PRIVATE src/blah_resource_monitor.cpp src/blah_vfs.cpp src/blah_resource_manager.cpp)
+if(NOT CMAKE_CROSSCOMPILING)
+	add_subdirectory(tools/pak)
+endif()
+include(cmake/ResourcePackages.cmake)
 if(EMSCRIPTEN)
 	target_sources(blah PRIVATE src/internal/resources/web.cpp)
 else()
@@ -209,6 +221,7 @@ endforeach()
 if(shader_backends)
 	set_property(TARGET blah PROPERTY BLAH_SHADER_BACKENDS "${shader_backends}")
 	target_sources(blah PRIVATE src/internal/blah_batch_shader.cpp src/blah_post_process.cpp)
+	target_compile_definitions(blah PRIVATE BLAH_HAS_POST_PROCESS)
 	include(cmake/Slang.cmake)
 	blah_configure_slang()
 	blah_compile_shader(blah batch_vertex shaders/batch_vertex.slang vs_main vertex)
@@ -221,8 +234,48 @@ if(BLAH_ATLAS_JSON_INCLUDE_DIR)
 	target_sources(blah PRIVATE src/blah_sprite_asset.cpp)
 	target_include_directories(blah PRIVATE "${BLAH_ATLAS_JSON_INCLUDE_DIR}")
 	target_compile_definitions(blah PUBLIC BLAH_TEXTURE_ATLASES)
-	if(EMSCRIPTEN)
-		target_compile_options(blah PRIVATE -fexceptions)
-		target_link_options(blah PUBLIC -fexceptions)
+endif()
+
+if(EMSCRIPTEN)
+	target_compile_options(blah PUBLIC -fexceptions)
+	target_link_options(blah PUBLIC -fexceptions)
+endif()
+
+option(BLAH_SCENE2D_TESTS "Build Scene2D regression tests and benchmarks" OFF)
+if(BLAH_SCENE2D_TESTS)
+	enable_testing()
+	add_executable(blah_scene2d_tests tests/scene2d/scene2d_tests.cpp)
+	target_link_libraries(blah_scene2d_tests PRIVATE blah)
+	add_test(NAME blah_scene2d_cpu COMMAND blah_scene2d_tests)
+	add_executable(blah_scene2d_benchmark tests/scene2d/scene2d_benchmark.cpp)
+	target_link_libraries(blah_scene2d_benchmark PRIVATE blah)
+endif()
+
+option(BLAH_SCENE2D_EXAMPLES "Build the Scene2D demo" OFF)
+if(shader_backends AND (BLAH_SCENE2D_TESTS OR BLAH_SCENE2D_EXAMPLES))
+	blah_compile_shader(blah scene2d_example_transition examples/scene2d/transition.slang ps_main fragment)
+	if(BLAH_SCENE2D_TESTS)
+		target_compile_definitions(blah_scene2d_tests PRIVATE BLAH_SCENE2D_TEST_SHADER)
 	endif()
+	if(BLAH_SCENE2D_EXAMPLES)
+		add_executable(blah_scene2d_example examples/scene2d/main.cpp)
+		target_link_libraries(blah_scene2d_example PRIVATE blah)
+	endif()
+endif()
+
+option(BLAH_RESOURCE_TESTS "Build virtual asset and packaging regression tests" OFF)
+if(BLAH_RESOURCE_TESTS AND NOT CMAKE_CROSSCOMPILING)
+	enable_testing()
+	add_executable(blah_vfs_tests tests/resources/vfs.cpp)
+	target_link_libraries(blah_vfs_tests PRIVATE blah)
+	add_executable(blah_pak_test_fixtures tests/resources/fixtures.cpp)
+	target_include_directories(blah_pak_test_fixtures PRIVATE src)
+	add_test(NAME blah_resource_packages COMMAND "${CMAKE_COMMAND}"
+		"-DPAK=$<TARGET_FILE:blah-pak>"
+		"-DVFS=$<TARGET_FILE:blah_vfs_tests>"
+		"-DFIXTURES=$<TARGET_FILE:blah_pak_test_fixtures>"
+		"-DWORK=${CMAKE_CURRENT_BINARY_DIR}/resource-package-test-$<CONFIG>"
+		"-DMODULE=${CMAKE_CURRENT_SOURCE_DIR}/cmake/ResourcePackages.cmake"
+		"-DGENERATOR=${CMAKE_GENERATOR}"
+		-P "${CMAKE_CURRENT_SOURCE_DIR}/tests/resources/packages.cmake")
 endif()

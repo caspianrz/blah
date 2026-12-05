@@ -336,6 +336,12 @@ namespace Blah {
 
 		// current text input this frame
 		String text;
+		struct Composition {
+			String text;
+			int start = 0;
+			int length = 0;
+			bool changed = false;
+		} composition;
 
 		// Checks if the Left or Right Ctrl Key is down
 		bool ctrl();
@@ -389,6 +395,16 @@ namespace Blah {
 		void on_release(MouseButton button);
 	};
 
+	// Touch coordinates are normalized to the window. Device and contact
+	// form a pair so contacts on separate devices can be tracked independently.
+	struct TouchEvent {
+		enum class Type { press, move, release, cancel };
+		Type type;
+		i64 device;
+		i64 contact;
+		Vec2 position;
+	};
+
 	// An Input State, which stores the state for gamepads, keyboard, and mouse
 	struct InputState {
 		// All the Gamepads. Note that not all gamepads are necessarily
@@ -400,6 +416,8 @@ namespace Blah {
 
 		// The current Mouse state
 		MouseState mouse;
+		Vector<TouchEvent> touch_events;
+		bool mouse_emulated_by_touch = false;
 	};
 
 	class ButtonBinding;

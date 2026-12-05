@@ -100,6 +100,16 @@ namespace Blah {
 
 		// Sets the current texture sampler for drawing.
 		void set_sampler(const TextureSampler &sampler);
+		TextureSampler requested_sampler() const { return m_requested_sampler; }
+
+		struct Statistics {
+			i64 vertices;
+			i64 indices;
+			i64 batches;
+		};
+		Statistics statistics() const {
+			return {m_vertices.size(), m_indices.size(), m_batches.size() + (m_batch.elements > 0)};
+		}
 
 		// Draws the batch to the given target
 		void render(const TargetRef &target = TargetRef());

@@ -1,7 +1,8 @@
+#include "scene2d/storage.h"
 #include <blah_scene2d.h>
 
-#include <exception>
 #include <atomic>
+#include <exception>
 #include <stdexcept>
 
 using namespace Blah;
@@ -15,10 +16,12 @@ namespace {
 
 	bool finite(const Transform2D &value) {
 		return finite(value.position) && finite(value.pivot) &&
-			   finite(value.scale) && std::isfinite(value.rotation);
+			   finite(value.scale) && finite(value.origin) &&
+			   std::isfinite(value.rotation);
 	}
 
-	std::optional<Transform2D> decompose(const Mat3 &matrix, Vec2 pivot) {
+	std::optional<Transform2D> decompose(const Mat3 &matrix, Vec2 pivot,
+										 Vec2 origin) {
 		const glm::dvec2 x{Vec2(matrix[0])}, y{Vec2(matrix[1])};
 		const double	 width = glm::length(x), height = glm::length(y);
 		constexpr double tolerance = 32 * std::numeric_limits<float>::epsilon();
@@ -28,7 +31,8 @@ namespace {
 
 		Transform2D result;
 		result.pivot	= pivot;
-		result.position = Math::transform_point(matrix, pivot);
+		result.origin	= origin;
+		result.position = Math::transform_point(matrix, pivot + origin);
 		if (width != 0) {
 			result.rotation	  = float(std::atan2(x.y, x.x));
 			const double sign = x.x * y.y - x.y * y.x < 0 ? -1 : 1;
@@ -42,19 +46,21 @@ namespace {
 	}
 } // namespace
 
-Scene2D::Scene2D() : m_id(next_scene.fetch_add(1, std::memory_order_relaxed)) {
+SceneStorage2D::SceneStorage2D() :
+	m_id(next_scene.fetch_add(1, std::memory_order_relaxed)) {
 	if (m_id == 0)
 		std::terminate();
 }
 
-std::size_t Scene2D::next_capacity(std::size_t capacity, std::size_t required) {
+std::size_t SceneStorage2D::next_capacity(std::size_t capacity,
+										  std::size_t required) {
 	return required > capacity ? std::max(required, capacity + capacity / 2)
 							   : capacity;
 }
 
-void Scene2D::reserve(std::size_t count) {
+void SceneStorage2D::reserve(std::size_t count) {
 	if (count > none)
-		throw std::length_error("Scene2D node capacity");
+		throw std::length_error("SceneStorage2D node capacity");
 	m_slots.reserve(count);
 	m_data.reserve(count);
 	m_names.reserve(count);
@@ -62,7 +68,7 @@ void Scene2D::reserve(std::size_t count) {
 	m_path.reserve(count);
 }
 
-bool Scene2D::reserve_create(std::size_t count) {
+bool SceneStorage2D::reserve_create(std::size_t count) {
 	const auto reusable = std::min(count, m_free_count);
 	if (count > none - m_data.size() ||
 		count - reusable > none - m_slots.size())
@@ -76,24 +82,13 @@ bool Scene2D::reserve_create(std::size_t count) {
 	return true;
 }
 
-Node2D Scene2D::create_node(std::string name, Node2D parent) {
+Node2D SceneStorage2D::create_node(std::string name, Node2D parent) {
 	if ((parent != Node2D{} && !contains(parent)) || !reserve_create(1))
 		return {};
 	return create(std::move(name), parent ? parent.slot : none);
 }
 
-bool Scene2D::create_nodes(std::size_t count, std::vector<Node2D> &out,
-						   Node2D parent) {
-	if ((parent != Node2D{} && !contains(parent)) ||
-		count > out.max_size() - out.size() || !reserve_create(count))
-		return false;
-	out.reserve(next_capacity(out.capacity(), out.size() + count));
-	for (std::size_t i = 0; i < count; ++i)
-		out.push_back(create({}, parent ? parent.slot : none));
-	return true;
-}
-
-Node2D Scene2D::create(std::string name, u32 parent) {
+Node2D SceneStorage2D::create(std::string name, u32 parent) {
 	u32 slot = m_free;
 	if (slot == none) {
 		slot = static_cast<u32>(m_slots.size());
@@ -105,26 +100,25 @@ Node2D Scene2D::create(std::string name, u32 parent) {
 	m_slots[slot].index = static_cast<u32>(m_data.size());
 	m_data.emplace_back();
 	m_names.push_back(std::move(name));
-	auto &node	= m_data.back();
-	node.slot	= slot;
-	node.serial = ++m_serial;
+	auto &node = m_data.back();
+	node.slot  = slot;
 	link(slot, parent);
 	enqueue(node, world_dirty | state_dirty);
 	return handle(slot);
 }
 
-Node2D Scene2D::handle(u32 slot) const {
+Node2D SceneStorage2D::handle(u32 slot) const {
 	return slot == none ? Node2D{}
 						: Node2D{m_id, slot, m_slots[slot].generation};
 }
 
-bool Scene2D::contains(Node2D node) const {
+bool SceneStorage2D::contains(Node2D node) const {
 	return node.scene == m_id && node.slot < m_slots.size() &&
 		   m_slots[node.slot].index != none &&
 		   m_slots[node.slot].generation == node.generation;
 }
 
-void Scene2D::link(u32 slot, u32 parent) {
+void SceneStorage2D::link(u32 slot, u32 parent) {
 	auto &node	  = m_slots[slot];
 	auto &first	  = parent == none ? m_root : m_slots[parent].first;
 	auto &last	  = parent == none ? m_last_root : m_slots[parent].last;
@@ -138,7 +132,7 @@ void Scene2D::link(u32 slot, u32 parent) {
 	last = slot;
 }
 
-void Scene2D::unlink(u32 slot) {
+void SceneStorage2D::unlink(u32 slot) {
 	const auto &node = m_slots[slot];
 	if (node.previous != none)
 		m_slots[node.previous].next = node.next;
@@ -154,12 +148,11 @@ void Scene2D::unlink(u32 slot) {
 		m_slots[node.parent].last = node.previous;
 }
 
-void Scene2D::erase_leaf(u32 slot) {
+void SceneStorage2D::erase_leaf(u32 slot) {
 	unlink(slot);
-	auto &entry = m_slots[slot];
-	for (auto &pool: m_components)
-		pool.second->erase(slot);
-	auto &node = data(slot);
+	auto &entry	 = m_slots[slot];
+	auto  object = std::move(entry.object);
+	auto &node	 = data(slot);
 	if (node.dirty)
 		dequeue(node);
 	if (entry.index != m_data.size() - 1) {
@@ -178,23 +171,10 @@ void Scene2D::erase_leaf(u32 slot) {
 	}
 }
 
-bool Scene2D::destroy_node(Node2D node, Destroy2D policy) {
+bool SceneStorage2D::destroy_node(Node2D node) {
 	if (!contains(node))
 		return false;
 	const u32 root = node.slot;
-	if (policy != Destroy2D::subtree) {
-		const u32 parent =
-			policy == Destroy2D::promote_children ? m_slots[root].parent : none;
-		while (m_slots[root].first != none) {
-			const u32 child = m_slots[root].first;
-			unlink(child);
-			link(child, parent);
-			mark(child, world_dirty | state_dirty);
-		}
-		erase_leaf(root);
-		return true;
-	}
-
 	// Remove leaves bottom-up. The parent links double as the traversal stack.
 	u32 current = root;
 	while (current != root || m_slots[root].first != none) {
@@ -210,64 +190,31 @@ bool Scene2D::destroy_node(Node2D node, Destroy2D policy) {
 	return true;
 }
 
-std::size_t Scene2D::destroy_nodes(const std::vector<Node2D> &nodes,
-								   Destroy2D				  policy) {
-	std::size_t destroyed = 0;
-	for (Node2D node: nodes) {
-		const auto before = m_data.size();
-		destroy_node(node, policy);
-		destroyed += before - m_data.size();
-	}
-	return destroyed;
-}
-
-std::string_view Scene2D::name(Node2D node) const {
+std::string_view SceneStorage2D::name(Node2D node) const {
 	return contains(node) ? std::string_view(m_names[m_slots[node.slot].index])
 						  : std::string_view{};
 }
 
-bool Scene2D::set_name(Node2D node, std::string name) {
+bool SceneStorage2D::set_name(Node2D node, std::string name) {
 	if (!contains(node))
 		return false;
 	m_names[m_slots[node.slot].index] = std::move(name);
 	return true;
 }
 
-Node2D Scene2D::find(std::string_view value) const {
-	for (auto node = first_root(); node; node = next_node(node))
-		if (name(node) == value)
-			return node;
-	return {};
-}
-
-Node2D Scene2D::parent(Node2D node) const {
+Node2D SceneStorage2D::parent(Node2D node) const {
 	return contains(node) ? handle(m_slots[node.slot].parent) : Node2D{};
 }
 
-Node2D Scene2D::first_root() const {
-	return handle(m_root);
-}
-
-Node2D Scene2D::first_child(Node2D node) const {
+Node2D SceneStorage2D::first_child(Node2D node) const {
 	return contains(node) ? handle(m_slots[node.slot].first) : Node2D{};
 }
 
-Node2D Scene2D::next_sibling(Node2D node) const {
+Node2D SceneStorage2D::next_sibling(Node2D node) const {
 	return contains(node) ? handle(m_slots[node.slot].next) : Node2D{};
 }
 
-Node2D Scene2D::next_node(Node2D node) const {
-	if (!contains(node))
-		return {};
-	if (m_slots[node.slot].first != none)
-		return handle(m_slots[node.slot].first);
-	u32 slot = node.slot;
-	while (slot != none && m_slots[slot].next == none)
-		slot = m_slots[slot].parent;
-	return slot == none ? Node2D{} : handle(m_slots[slot].next);
-}
-
-bool Scene2D::reparent(Node2D node, Node2D parent, Reparent2D mode) {
+bool SceneStorage2D::reparent(Node2D node, Node2D parent, Reparent2D mode) {
 	if (!contains(node) || (parent != Node2D{} && !contains(parent)))
 		return false;
 	const u32 target = parent ? parent.slot : none;
@@ -287,7 +234,8 @@ bool Scene2D::reparent(Node2D node, Node2D parent, Reparent2D mode) {
 				return false;
 			local = *inverse * local;
 		}
-		replacement = decompose(local, data(node.slot).transform.pivot);
+		replacement = decompose(local, data(node.slot).transform.pivot,
+								data(node.slot).transform.origin);
 		if (!replacement)
 			return false;
 	}
@@ -302,13 +250,14 @@ bool Scene2D::reparent(Node2D node, Node2D parent, Reparent2D mode) {
 	return true;
 }
 
-bool Scene2D::set_transform(Node2D node, const Transform2D &value) {
+bool SceneStorage2D::set_transform(Node2D node, const Transform2D &value) {
 	if (!contains(node) || !finite(value))
 		return false;
 	auto	   &entry = data(node.slot);
 	const auto &old	  = entry.transform;
 	if (old.position == value.position && old.rotation == value.rotation &&
-		old.scale == value.scale && old.pivot == value.pivot)
+		old.scale == value.scale && old.pivot == value.pivot &&
+		old.origin == value.origin)
 		return true;
 	entry.transform = value;
 	mark(node.slot, world_dirty);
@@ -316,48 +265,48 @@ bool Scene2D::set_transform(Node2D node, const Transform2D &value) {
 	return true;
 }
 
-std::optional<Transform2D> Scene2D::transform(Node2D node) const {
+std::optional<Transform2D> SceneStorage2D::transform(Node2D node) const {
 	if (!contains(node))
 		return {};
 	return data(node.slot).transform;
 }
 
-std::optional<Mat3> Scene2D::local_matrix(Node2D node) {
+std::optional<Mat3> SceneStorage2D::local_matrix(Node2D node) {
 	if (!contains(node))
 		return {};
 	resolve(node.slot);
 	return data(node.slot).local;
 }
 
-std::optional<Mat3> Scene2D::world_matrix(Node2D node) {
+std::optional<Mat3> SceneStorage2D::world_matrix(Node2D node) {
 	if (!contains(node))
 		return {};
 	resolve(node.slot);
 	return data(node.slot).world;
 }
 
-std::optional<Mat3> Scene2D::inverse_world_matrix(Node2D node) {
+std::optional<Mat3> SceneStorage2D::inverse_world_matrix(Node2D node) {
 	const auto matrix = world_matrix(node);
 	if (!matrix || data(node.slot).world_singular)
 		return {};
 	return Math::try_inverse(*matrix);
 }
 
-std::optional<Vec2> Scene2D::local_to_world(Node2D node, Vec2 point) {
+std::optional<Vec2> SceneStorage2D::local_to_world(Node2D node, Vec2 point) {
 	const auto matrix = world_matrix(node);
 	if (!matrix)
 		return {};
 	return Math::transform_point(*matrix, point);
 }
 
-std::optional<Vec2> Scene2D::world_to_local(Node2D node, Vec2 point) {
+std::optional<Vec2> SceneStorage2D::world_to_local(Node2D node, Vec2 point) {
 	const auto inverse = inverse_world_matrix(node);
 	if (!inverse)
 		return {};
 	return Math::transform_point(*inverse, point);
 }
 
-bool Scene2D::set_visible(Node2D node, bool visible) {
+bool SceneStorage2D::set_visible(Node2D node, bool visible) {
 	if (!contains(node))
 		return false;
 	auto &entry = data(node.slot);
@@ -368,7 +317,7 @@ bool Scene2D::set_visible(Node2D node, bool visible) {
 	return true;
 }
 
-bool Scene2D::set_enabled(Node2D node, bool enabled) {
+bool SceneStorage2D::set_enabled(Node2D node, bool enabled) {
 	if (!contains(node))
 		return false;
 	auto &entry = data(node.slot);
@@ -379,7 +328,7 @@ bool Scene2D::set_enabled(Node2D node, bool enabled) {
 	return true;
 }
 
-bool Scene2D::visible(Node2D node, bool inherited) {
+bool SceneStorage2D::visible(Node2D node, bool inherited) {
 	if (!contains(node))
 		return false;
 	if (inherited)
@@ -387,7 +336,7 @@ bool Scene2D::visible(Node2D node, bool inherited) {
 	return inherited ? data(node.slot).world_visible : data(node.slot).visible;
 }
 
-bool Scene2D::enabled(Node2D node, bool inherited) {
+bool SceneStorage2D::enabled(Node2D node, bool inherited) {
 	if (!contains(node))
 		return false;
 	if (inherited)
@@ -395,24 +344,7 @@ bool Scene2D::enabled(Node2D node, bool inherited) {
 	return inherited ? data(node.slot).world_enabled : data(node.slot).enabled;
 }
 
-bool Scene2D::set_order(Node2D node, NodeOrder2D order) {
-	if (!contains(node))
-		return false;
-	data(node.slot).order = order;
-	return true;
-}
-
-std::optional<NodeOrder2D> Scene2D::order(Node2D node) const {
-	if (!contains(node))
-		return {};
-	return data(node.slot).order;
-}
-
-u64 Scene2D::creation_order(Node2D node) const {
-	return contains(node) ? data(node.slot).serial : 0;
-}
-
-void Scene2D::enqueue(Data &node, unsigned flags) {
+void SceneStorage2D::enqueue(Data &node, unsigned flags) {
 	if (!node.dirty) {
 		node.pending_index = static_cast<u32>(m_pending.size());
 		m_pending.push_back(node.slot);
@@ -420,7 +352,7 @@ void Scene2D::enqueue(Data &node, unsigned flags) {
 	node.dirty |= flags;
 }
 
-void Scene2D::dequeue(Data &node) {
+void SceneStorage2D::dequeue(Data &node) {
 	const u32 index			 = node.pending_index;
 	const u32 last			 = m_pending.back();
 	m_pending[index]		 = last;
@@ -430,7 +362,7 @@ void Scene2D::dequeue(Data &node) {
 	node.dirty		   = 0;
 }
 
-void Scene2D::mark(u32 root, unsigned flags) {
+void SceneStorage2D::mark(u32 root, unsigned flags) {
 	u32 slot = root;
 	for (;;) {
 		++m_stats.dirty_traversal_visits;
@@ -451,7 +383,7 @@ void Scene2D::mark(u32 root, unsigned flags) {
 	}
 }
 
-void Scene2D::resolve(u32 slot) {
+void SceneStorage2D::resolve(u32 slot) {
 	if (!data(slot).dirty)
 		return;
 	m_path.clear();
@@ -463,13 +395,14 @@ void Scene2D::resolve(u32 slot) {
 	}
 }
 
-void Scene2D::recompute(u32 slot) {
+void SceneStorage2D::recompute(u32 slot) {
 	auto	   &node	  = data(slot);
 	const auto	parent	  = m_slots[slot].parent;
 	const auto *inherited = parent == none ? nullptr : &data(parent);
 	if (node.dirty & local_dirty) {
 		const auto &t = node.transform;
-		node.local	  = Math::affine(t.position, t.pivot, t.scale, t.rotation);
+		node.local =
+			Math::affine(t.position, t.pivot + t.origin, t.scale, t.rotation);
 	}
 	if (node.dirty & world_dirty) {
 		node.world = inherited ? inherited->world * node.local : node.local;
@@ -488,12 +421,12 @@ void Scene2D::recompute(u32 slot) {
 	dequeue(node);
 }
 
-void Scene2D::update() {
+void SceneStorage2D::update() {
 	while (!m_pending.empty())
 		resolve(m_pending.back());
 }
 
-SceneStats2D Scene2D::stats() const {
+SceneStats2D SceneStorage2D::stats() const {
 	auto result		   = m_stats;
 	result.node_count  = m_data.size();
 	result.dirty_nodes = m_pending.size();
