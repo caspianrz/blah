@@ -312,6 +312,15 @@ namespace Blah {
 		return asset;
 	}
 
+	std::shared_ptr<SpriteAsset> SpriteAsset::load(Stream &stream, Aseprite::Limits limits) {
+		auto asset = std::shared_ptr<SpriteAsset>(new SpriteAsset);
+		asset->m_data = Aseprite(stream, limits);
+		if (!asset->m_data.valid())
+			return {};
+		asset->m_frames.resize(asset->m_data.frames.size());
+		return asset;
+	}
+
 	const Aseprite &SpriteAsset::metadata() const {
 		return m_data;
 	}
@@ -373,6 +382,8 @@ namespace Blah {
 						source.page->texture = source.texture;
 					}
 				}
+			} else if (m_path.empty()) {
+				source.texture = Texture::create(m_data.frames[frame].image);
 			} else {
 				auto &cached   = cache.standalone_textures[{m_path, frame}];
 				source.texture = cached.lock();

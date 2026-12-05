@@ -9,7 +9,7 @@
 namespace Blah {
 	// A simple Aseprite file parser.
 	// Note:
-	//  - This implementation does not support Aseprite blendmodes.
+	//  - Supports normal, multiply, screen and addition blend modes.
 	//  - This implementation does not yet support Tilesets.
 	class Aseprite {
 	  public:
@@ -64,6 +64,7 @@ namespace Blah {
 			int			duration = 0;
 			Image		image;
 			Vector<Cel> cels;
+			Vector<Color> palette;
 		};
 
 		struct Layer {
@@ -112,11 +113,22 @@ namespace Blah {
 		Aseprite() = default;
 		Aseprite(const FilePath &path);
 		Aseprite(Stream &stream);
+		struct Limits {
+			int side, frames, layers;
+			size_t decoded_pixels;
+			size_t tags = 65535, slices = 65535, name_bytes = 65535;
+			bool keep_frame_palettes = false;
+		};
+		Aseprite(Stream &stream, Limits limits);
+		static Color composite(Color back, Color front, int opacity, int blend);
+		u8 transparent_index() const { return m_transparent_index; }
 		bool valid() const { return m_valid; }
 
 	  private:
 		friend struct SpriteAssetStore;
 		bool m_valid = false;
+		Limits m_limits{65535, 65535, 65535, SIZE_MAX};
+		size_t m_pixels_left = SIZE_MAX;
 		UserData *m_last_userdata	  = nullptr;
 		u8		  m_transparent_index = 0;
 

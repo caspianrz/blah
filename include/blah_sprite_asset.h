@@ -26,6 +26,7 @@ namespace Blah {
 	class SpriteAsset {
 	  public:
 		static std::shared_ptr<SpriteAsset> load(const FilePath &path);
+		static std::shared_ptr<SpriteAsset> load(Stream &stream, Aseprite::Limits limits);
 		static SpriteAssetStats				diagnostics();
 
 		const Aseprite &metadata() const;

@@ -20,6 +20,11 @@ Aseprite::Aseprite(Stream &stream) {
 	parse(stream);
 }
 
+Aseprite::Aseprite(Stream &stream, Limits limits) :
+	m_limits(limits), m_pixels_left(limits.decoded_pixels) {
+	parse(stream);
+}
+
 namespace {
 	// Chunk reads cannot consume bytes from the next chunk.
 	class ChunkStream final : public Stream {
@@ -80,7 +85,9 @@ void Aseprite::parse(Stream &stream) {
 	width				  = stream.read_u16();
 	height				  = stream.read_u16();
 	const int depth		  = stream.read_u16();
-	if (!frame_count || !width || !height ||
+	if (!frame_count || !width || !height || frame_count > m_limits.frames ||
+		width > m_limits.side || height > m_limits.side ||
+		size_t(width) * height * frame_count > m_pixels_left ||
 		i64(width) * height > INT32_MAX / 4 ||
 		(depth != 8 && depth != 16 && depth != 32))
 		return;
@@ -89,6 +96,7 @@ void Aseprite::parse(Stream &stream) {
 	m_transparent_index = stream.read_u8();
 	stream.seek(start + 128);
 
+	m_pixels_left -= size_t(width) * height * frame_count;
 	frames.resize(frame_count);
 	if (mode == Modes::Indexed)
 		palette.resize(256);
@@ -172,6 +180,8 @@ void Aseprite::parse(Stream &stream) {
 			stream.seek(end);
 		}
 
+		if (mode == Modes::Indexed && m_limits.keep_frame_palettes)
+			frames[i].palette = palette;
 		for (auto &cel: frames[i].cels) {
 			if (cel.layer_index >= layers.size()) {
 				m_valid = false;
@@ -198,6 +208,10 @@ void Aseprite::parse(Stream &stream) {
 }
 
 void Aseprite::parse_layer(Stream &stream, int frame) {
+	if (layers.size() >= m_limits.layers) {
+		m_valid = false;
+		return;
+	}
 	layers.emplace_back();
 
 	auto &layer	  = layers.back();
@@ -212,7 +226,12 @@ void Aseprite::parse_layer(Stream &stream, int frame) {
 	layer.alpha		= stream.read_u8(Endian::Little);
 	stream.seek(stream.position() + 3); // for future
 
-	layer.name.append('\0', stream.read_u16(Endian::Little));
+	const auto name_length = stream.read_u16(Endian::Little);
+	if (name_length > m_limits.name_bytes || name_length > stream.length() - stream.position()) {
+		m_valid = false;
+		return;
+	}
+	layer.name.append('\0', name_length);
 	stream.read(layer.name.cstr(), layer.name.length());
 
 	layer.userdata.color = 0xffffff;
@@ -222,7 +241,10 @@ void Aseprite::parse_layer(Stream &stream, int frame) {
 
 void Aseprite::parse_cel(Stream &stream, int frameIndex, size_t maxPosition) {
 	Frame &frame = frames[frameIndex];
-
+	if (frame.cels.size() >= m_limits.layers) {
+		m_valid = false;
+		return;
+	}
 	frame.cels.emplace_back();
 	auto &cel			   = frame.cels.back();
 	cel.layer_index		   = stream.read_u16(Endian::Little);
@@ -238,12 +260,14 @@ void Aseprite::parse_cel(Stream &stream, int frameIndex, size_t maxPosition) {
 	if (celType == 0 || celType == 2) {
 		auto width	= stream.read_u16(Endian::Little);
 		auto height = stream.read_u16(Endian::Little);
-		if (!width || !height || i64(width) * height > INT32_MAX / 4 ||
+		if (!width || !height || width > m_limits.side || height > m_limits.side ||
+			size_t(width) * height > m_pixels_left || i64(width) * height > INT32_MAX / 4 ||
 			(celType == 0 && i64(width) * height * int(mode) >
 								 maxPosition - stream.position())) {
 			m_valid = false;
 			return;
 		}
+		m_pixels_left -= size_t(width) * height;
 		auto count = width * height * int(mode);
 
 		cel.image = Image(width, height);
@@ -375,7 +399,13 @@ void Aseprite::parse_user_data(Stream &stream, int frame) {
 
 		// has text
 		if (flags & (1 << 0)) {
-			m_last_userdata->text.append('\0', stream.read_u16(Endian::Little));
+			const auto length = stream.read_u16(Endian::Little);
+			if (length > stream.length() - stream.position()) {
+				m_valid = false;
+				return;
+			}
+			m_last_userdata->text.clear();
+			m_last_userdata->text.append('\0', length);
 			stream.read(m_last_userdata->text.cstr(),
 						m_last_userdata->text.length());
 		}
@@ -389,7 +419,11 @@ void Aseprite::parse_user_data(Stream &stream, int frame) {
 void Aseprite::parse_tag(Stream &stream, int frame) {
 	auto count = stream.read_u16(Endian::Little);
 	stream.seek(stream.position() + 8);
-
+	if (size_t(tags.size()) + count > m_limits.tags ||
+		count > (stream.length() - stream.position()) / 19) {
+		m_valid = false;
+		return;
+	}
 	for (int t = 0; t < count; t++) {
 		Tag tag;
 		tag.from  = stream.read_u16(Endian::Little);
@@ -402,7 +436,12 @@ void Aseprite::parse_tag(Stream &stream, int frame) {
 						  stream.read_i8(Endian::Little), 255);
 		stream.seek(stream.position() + 1);
 
-		tag.name.append('\0', stream.read_u16(Endian::Little));
+		const auto length = stream.read_u16(Endian::Little);
+		if (length > m_limits.name_bytes || length > stream.length() - stream.position()) {
+			m_valid = false;
+			return;
+		}
+		tag.name.append('\0', length);
 		stream.read(tag.name.cstr(), tag.name.length());
 
 		tags.push_back(tag);
@@ -414,8 +453,14 @@ void Aseprite::parse_slice(Stream &stream, int frame) {
 	int	 flags = stream.read_u32(Endian::Little);
 	stream.read_u32(Endian::Little); // reserved
 
+	const auto length = stream.read_u16(Endian::Little);
+	if (length > m_limits.name_bytes || length > stream.length() - stream.position() ||
+		size_t(slices.size()) + count > m_limits.slices) {
+		m_valid = false;
+		return;
+	}
 	String name;
-	name.append('\0', stream.read_u16(Endian::Little));
+	name.append('\0', length);
 	stream.read(name.cstr(), name.length());
 
 	const size_t key_size = 20 + ((flags & 1) ? 16 : 0) + ((flags & 2) ? 8 : 0);
@@ -498,36 +543,42 @@ void Aseprite::render_cel(Cel *cel, Frame *frame) {
 	int top	   = Calc::max(0, srcY);
 	int bottom = Calc::min(dstH, srcY + srcH);
 
-	if (layer.blendmode == 0) {
-		for (int dx = left, sx = -Calc::min(srcX, 0); dx < right; dx++, sx++) {
-			for (int dy = top, sy = -Calc::min(srcY, 0); dy < bottom;
-				 dy++, sy++) {
-				const auto	pixel = sx + sy * srcW;
-				const Color color =
-					mode == Modes::Indexed
-						? indexed_color(cel->indices[pixel], layer)
-						: src[pixel];
-				const Color *srcColor = &color;
-				Color		*dstColor = (dst + dx + dy * dstW);
-
-				const auto sa = MUL_UN8(srcColor->a, opacity, t);
-				if (sa != 0) {
-					auto ra = dstColor->a + sa - MUL_UN8(dstColor->a, sa, t);
-
-					dstColor->r =
-						(unsigned char) (dstColor->r +
-										 (srcColor->r - dstColor->r) * sa / ra);
-					dstColor->g =
-						(unsigned char) (dstColor->g +
-										 (srcColor->g - dstColor->g) * sa / ra);
-					dstColor->b =
-						(unsigned char) (dstColor->b +
-										 (srcColor->b - dstColor->b) * sa / ra);
-					dstColor->a = (unsigned char) ra;
-				}
-			}
-		}
-	} else {
+	if (layer.blendmode != 0 && layer.blendmode != 1 && layer.blendmode != 2 &&
+		layer.blendmode != 16) {
 		m_valid = false;
+		return;
 	}
+	for (int dy = top; dy < bottom; ++dy) {
+		for (int dx = left; dx < right; ++dx) {
+			const auto pixel = dx - srcX + (dy - srcY) * srcW;
+			const Color color = mode == Modes::Indexed
+				? indexed_color(cel->indices[pixel], layer) : src[pixel];
+			auto &out = dst[dx + dy * dstW];
+			out = composite(out, color, opacity, layer.blendmode);
+		}
+	}
+}
+
+Color Aseprite::composite(Color back, Color front, int opacity, int blend) {
+	int temporary;
+	const int alpha = MUL_UN8(front.a, opacity, temporary);
+	if (!alpha)
+		return back;
+	const int overlap = MUL_UN8(back.a, alpha, temporary);
+	const int coverage = back.a + alpha - overlap;
+	const auto channel = [&](int dst, int src) -> u8 {
+		if (!blend)
+			return u8(dst + (src - dst) * alpha / coverage);
+		int mixed = src;
+		if (blend == 1)
+			mixed = dst * src / 255;
+		else if (blend == 2)
+			mixed = 255 - (255 - dst) * (255 - src) / 255;
+		else if (blend == 16)
+			mixed = Calc::min(255, dst + src);
+		return u8((dst * (back.a - overlap) + src * (alpha - overlap) +
+				   mixed * overlap) / coverage);
+	};
+	return Color(channel(back.r, front.r), channel(back.g, front.g),
+				 channel(back.b, front.b), u8(coverage));
 }
