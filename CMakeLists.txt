@@ -43,7 +43,11 @@ add_library(blah
 )
 
 target_sources(blah PRIVATE src/blah_hardware.cpp)
-target_sources(blah PRIVATE src/blah_resource_monitor.cpp)
+target_sources(blah PRIVATE src/blah_resource_monitor.cpp src/blah_vfs.cpp src/blah_resource_manager.cpp)
+if(NOT CMAKE_CROSSCOMPILING)
+	add_subdirectory(tools/pak)
+endif()
+include(cmake/ResourcePackages.cmake)
 if(EMSCRIPTEN)
 	target_sources(blah PRIVATE src/internal/resources/web.cpp)
 else()
@@ -257,4 +261,21 @@ if(shader_backends AND (BLAH_SCENE2D_TESTS OR BLAH_SCENE2D_EXAMPLES))
 		add_executable(blah_scene2d_example examples/scene2d/main.cpp)
 		target_link_libraries(blah_scene2d_example PRIVATE blah)
 	endif()
+endif()
+
+option(BLAH_RESOURCE_TESTS "Build virtual asset and packaging regression tests" OFF)
+if(BLAH_RESOURCE_TESTS AND NOT CMAKE_CROSSCOMPILING)
+	enable_testing()
+	add_executable(blah_vfs_tests tests/resources/vfs.cpp)
+	target_link_libraries(blah_vfs_tests PRIVATE blah)
+	add_executable(blah_pak_test_fixtures tests/resources/fixtures.cpp)
+	target_include_directories(blah_pak_test_fixtures PRIVATE src)
+	add_test(NAME blah_resource_packages COMMAND "${CMAKE_COMMAND}"
+		"-DPAK=$<TARGET_FILE:blah-pak>"
+		"-DVFS=$<TARGET_FILE:blah_vfs_tests>"
+		"-DFIXTURES=$<TARGET_FILE:blah_pak_test_fixtures>"
+		"-DWORK=${CMAKE_CURRENT_BINARY_DIR}/resource-package-test-$<CONFIG>"
+		"-DMODULE=${CMAKE_CURRENT_SOURCE_DIR}/cmake/ResourcePackages.cmake"
+		"-DGENERATOR=${CMAKE_GENERATOR}"
+		-P "${CMAKE_CURRENT_SOURCE_DIR}/tests/resources/packages.cmake")
 endif()

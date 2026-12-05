@@ -13,6 +13,7 @@
 #include "blah_graphics.h"
 #include "blah_hardware.h"
 #include "blah_resource_monitor.h"
+#include "blah_resource_manager.h"
 #include "blah_geometry.h"
 #include "blah_image.h"
 #include "blah_input.h"
