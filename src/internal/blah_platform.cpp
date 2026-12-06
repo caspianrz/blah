@@ -284,7 +284,8 @@ void Platform::update(InputState &state) {
 					type = TouchEvent::Type::release;
 				else if (event.type == SDL_EVENT_FINGER_CANCELED)
 					type = TouchEvent::Type::cancel;
-				state.touch_events.push_back({type, finger.touchID, finger.fingerID, {finger.x, finger.y}});
+				state.touch_events.push_back({type, static_cast<i64>(finger.touchID),
+					static_cast<i64>(finger.fingerID), {finger.x, finger.y}});
 			}
 		}
 		// Joystick Controller

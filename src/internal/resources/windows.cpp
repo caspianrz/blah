@@ -10,6 +10,7 @@
 #include <pdhmsg.h>
 #include <powrprof.h>
 #include <psapi.h>
+#include <string>
 #include <tlhelp32.h>
 #include <windows.h>
 
