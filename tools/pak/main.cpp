@@ -1,6 +1,6 @@
-#include "internal/blah_asset_glob.h"
-#include "internal/blah_pak.h"
-#ifdef BLAH_PAK_ATLASES
+#include "internal/asset_glob.h"
+#include "internal/pak.h"
+#ifdef NOON_PAK_ATLASES
 #include "package_atlas.h"
 #endif
 
@@ -11,14 +11,14 @@
 #include <set>
 #include <sstream>
 
-#if defined(BLAH_PAK_ATLASES) && !defined(_WIN32)
+#if defined(NOON_PAK_ATLASES) && !defined(_WIN32)
 #include <fcntl.h>
 #include <sys/file.h>
 #include <unistd.h>
 #endif
 
 namespace {
-	using namespace Blah::Pak;
+	using namespace Noon::Pak;
 
 	struct Package {
 		std::string				 name;
@@ -28,7 +28,7 @@ namespace {
 		std::vector<std::string> include, exclude;
 	};
 
-	using Blah::AssetGlob::matches_any;
+	using Noon::AssetGlob::matches_any;
 
 	struct Staging {
 		fs::path path;
@@ -37,7 +37,7 @@ namespace {
 				std::chrono::steady_clock::now().time_since_epoch().count();
 			for (int attempt = 0; attempt < 100; ++attempt) {
 				path = destination.parent_path() /
-					   (".blah-pak-" + std::to_string(stamp) + "-" +
+					   (".noon-pak-" + std::to_string(stamp) + "-" +
 						std::to_string(attempt));
 				if (fs::create_directory(path))
 					return;
@@ -50,7 +50,7 @@ namespace {
 		}
 	};
 
-#ifdef BLAH_PAK_ATLASES
+#ifdef NOON_PAK_ATLASES
 	// Serialize writers that share a generated output directory. The OS
 	// releases the lock if the packer exits before publishing an archive.
 	struct AtlasLock {
@@ -151,7 +151,7 @@ namespace {
 		};
 		const auto generated = fs::path(output).concat(".atlases");
 		std::map<std::string, uint64_t> signatures;
-#ifdef BLAH_PAK_ATLASES
+#ifdef NOON_PAK_ATLASES
 		std::optional<AtlasLock> lock;
 #endif
 		for (const auto &directory: package.directories) {
@@ -200,7 +200,7 @@ namespace {
 		}
 
 		if (!package.atlas.empty()) {
-#ifdef BLAH_PAK_ATLASES
+#ifdef NOON_PAK_ATLASES
 			require_real_path(generated);
 			const auto config_path = fs::canonical(package.atlas);
 			const auto config_relative =
@@ -217,14 +217,14 @@ namespace {
 			std::map<std::string, fs::path> sources;
 			for (const auto &[id, resource]: entries)
 				sources.emplace(resource.first.path, resource.second);
-			for (const auto &page: Blah::generate_package_atlases(
+			for (const auto &page: Noon::generate_package_atlases(
 					 sources, config_path, generated, tool, signatures)) {
 				add_entry("__generated/atlases/" + page, generated / page);
 				dependencies.insert(generated / page);
 			}
 #else
 			throw std::runtime_error(
-				"Atlas packaging requires BLAH_ATLAS_JSON_INCLUDE_DIR");
+				"Atlas packaging requires NOON_ATLAS_JSON_INCLUDE_DIR");
 #endif
 		}
 
@@ -246,7 +246,7 @@ namespace {
 			entry.offset   = static_cast<u64>(out.tellp());
 			entry.size	   = fs::file_size(source);
 			const auto expected	   = signatures.find(entry.path);
-			auto	   fingerprint = Blah::atlas_hash_basis;
+			auto	   fingerprint = Noon::atlas_hash_basis;
 			entry.checksum =
 				transfer(in, entry.size, &out,
 						 expected == signatures.end() ? nullptr : &fingerprint);
@@ -489,13 +489,13 @@ namespace {
 	}
 
 	void usage() {
-		std::cerr << "blah-pak pack DIRECTORY... -o ARCHIVE --mount NAME "
+		std::cerr << "noon-pak pack DIRECTORY... -o ARCHIVE --mount NAME "
 					 "[--include GLOB] [--exclude GLOB] [--compression none] "
 					 "[--atlas atlas.json]\n"
-					 "blah-pak pack --config resources.toml [--package NAME] "
+					 "noon-pak pack --config resources.toml [--package NAME] "
 					 "[-o ARCHIVE]\n"
-					 "blah-pak list|inspect|verify ARCHIVE\n"
-					 "blah-pak extract ARCHIVE -o NEW_DIRECTORY\n";
+					 "noon-pak list|inspect|verify ARCHIVE\n"
+					 "noon-pak extract ARCHIVE -o NEW_DIRECTORY\n";
 	}
 } // namespace
 
@@ -612,7 +612,7 @@ static int run(const std::vector<std::string> &argv) {
 		}
 		return 0;
 	} catch (const std::exception &error) {
-		std::cerr << "blah-pak: " << error.what() << '\n';
+		std::cerr << "noon-pak: " << error.what() << '\n';
 		return 1;
 	}
 }
@@ -621,7 +621,7 @@ static int run(const std::vector<std::string> &argv) {
 int wmain(int argc, wchar_t **argv) {
 	std::vector<std::string> arguments;
 	for (int i = 0; i < argc; ++i)
-		arguments.push_back(Blah::Pak::fs::path(argv[i]).u8string());
+		arguments.push_back(Noon::Pak::fs::path(argv[i]).u8string());
 	return run(arguments);
 }
 #else

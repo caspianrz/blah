@@ -1,4 +1,4 @@
-#include "../blah_resource_platform.h"
+#include "../resource_platform.h"
 #include <algorithm>
 #include <libproc.h>
 #include <mach/mach.h>
@@ -7,7 +7,7 @@
 #include <sys/sysctl.h>
 #include <unistd.h>
 
-namespace Blah::ResourcePlatform {
+namespace Noon::ResourcePlatform {
 	namespace {
 		using Metric   = ResourceMetric;
 		using Category = ResourceCategory;
@@ -132,4 +132,4 @@ namespace Blah::ResourcePlatform {
 		}
 		mach_port_deallocate(mach_task_self(), host);
 	}
-} // namespace Blah::ResourcePlatform
+} // namespace Noon::ResourcePlatform

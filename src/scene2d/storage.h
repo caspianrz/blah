@@ -1,6 +1,6 @@
 #pragma once
 
-#include <blah_scene2d.h>
+#include <noon/scene2d.h>
 
 #include <limits>
 #include <memory>
@@ -9,7 +9,7 @@
 #include <utility>
 #include <vector>
 
-namespace Blah {
+namespace Noon {
 	struct Node2D {
 		u64 scene	   = 0;
 		u32 slot	   = 0;
@@ -161,4 +161,4 @@ namespace Blah {
 		void   resolve(u32 slot);
 		void   recompute(u32 slot);
 	};
-} // namespace Blah
+} // namespace Noon

@@ -1,11 +1,11 @@
-#include "internal/blah_asset_glob.h"
+#include "internal/asset_glob.h"
 #include "max_rects.h"
 #include "package_atlas.h"
-#ifdef BLAH_PAK_ATLASES
-#include "internal/blah_pak.h"
+#ifdef NOON_PAK_ATLASES
+#include "internal/pak.h"
 #endif
-#include "internal/blah_atlas_hash.h"
-#include <blah_aseprite.h>
+#include "internal/atlas_hash.h"
+#include <noon/aseprite.h>
 #include <nlohmann/json.hpp>
 
 #include <cctype>
@@ -21,14 +21,14 @@
 namespace {
 	namespace fs = std::filesystem;
 	using Json	 = nlohmann::json;
-	using Blah::Aseprite;
-	using Blah::Image;
+	using Noon::Aseprite;
+	using Noon::Image;
 	using Clock = std::chrono::steady_clock;
 
 
 	std::string read(const fs::path &path) {
-#ifdef BLAH_PAK_ATLASES
-		Blah::Pak::require_real_path(path);
+#ifdef NOON_PAK_ATLASES
+		Noon::Pak::require_real_path(path);
 #endif
 		std::ifstream file(path, std::ios::binary);
 		if (!file)
@@ -40,23 +40,23 @@ namespace {
 	}
 
 	void write(const fs::path &path, std::string_view bytes) {
-#ifdef BLAH_PAK_ATLASES
-		Blah::Pak::require_real_path(path);
+#ifdef NOON_PAK_ATLASES
+		Noon::Pak::require_real_path(path);
 #endif
 		fs::create_directories(path.parent_path());
 		if (fs::exists(path) && read(path) == bytes)
 			return;
 		auto temporary = path;
 		temporary += ".tmp";
-#ifdef BLAH_PAK_ATLASES
-		Blah::Pak::require_real_path(temporary);
+#ifdef NOON_PAK_ATLASES
+		Noon::Pak::require_real_path(temporary);
 #endif
 		std::ofstream file(temporary, std::ios::binary | std::ios::trunc);
 		file.write(bytes.data(), bytes.size());
 		file.close();
 		if (!file)
 			throw std::runtime_error("Write failed for " + path.string());
-#if defined(BLAH_PAK_ATLASES) && defined(_WIN32)
+#if defined(NOON_PAK_ATLASES) && defined(_WIN32)
 		if (!MoveFileExW(temporary.c_str(), path.c_str(),
 						 MOVEFILE_REPLACE_EXISTING))
 			throw std::runtime_error("Cannot publish " + path.u8string());
@@ -69,7 +69,7 @@ namespace {
 		write(path, json.dump(2) + "\n");
 	}
 
-	using Blah::atlas_hash;
+	using Noon::atlas_hash;
 
 	int page_size(int size) {
 		if (size != 2048 && size != 4096)
@@ -202,8 +202,8 @@ namespace {
 				atlas_hash(bytes) != fingerprints.at(id))
 				throw std::runtime_error(
 					id + ": source changed during atlas generation");
-			Blah::MemoryStream input(
-				reinterpret_cast<const Blah::u8 *>(bytes.data()), bytes.size());
+			Noon::MemoryStream input(
+				reinterpret_cast<const Noon::u8 *>(bytes.data()), bytes.size());
 			Aseprite	ase(input, {group.size, 4096, 4096, 64 * 1024 * 1024});
 			const char *reason = nullptr;
 			if (!ase.valid())
@@ -282,7 +282,7 @@ namespace {
 			for (auto asset = assets.begin(); asset != assets.end(); ++asset)
 				result["assets"][asset.key()]["pages"].push_back(id);
 
-			Blah::BufferStream encoded;
+			Noon::BufferStream encoded;
 			if (!image.save_png(encoded))
 				throw std::runtime_error("PNG encoding failed for " + id);
 			const std::string_view png_bytes(
@@ -326,7 +326,7 @@ namespace {
 		return entry;
 	}
 
-#ifndef BLAH_PAK_ATLASES
+#ifndef NOON_PAK_ATLASES
 
 	void generate(const fs::path &root, const fs::path &config_path,
 				  const fs::path &stage, const fs::path &cache_path,
@@ -395,7 +395,7 @@ namespace {
 		std::set<std::string> packed;
 		for (const auto &id: candidates) {
 			if (explicit_ids.count(id) ||
-				Blah::AssetGlob::matches_any(exclusions, id)) {
+				Noon::AssetGlob::matches_any(exclusions, id)) {
 				manifest["assets"][id] = {{"standalone", id}};
 				continue;
 			}
@@ -447,8 +447,8 @@ namespace {
 				previous.value("standalone", Json::object())
 						.value(asset.key(), uint64_t(0)) == fingerprint)
 				continue;
-			Blah::MemoryStream input(
-				reinterpret_cast<const Blah::u8 *>(bytes.data()), bytes.size());
+			Noon::MemoryStream input(
+				reinterpret_cast<const Noon::u8 *>(bytes.data()), bytes.size());
 			if (!Aseprite(input).valid())
 				throw std::runtime_error(
 					asset.key() +
@@ -508,11 +508,11 @@ namespace {
 #endif
 } // namespace
 
-#ifndef BLAH_PAK_ATLASES
+#ifndef NOON_PAK_ATLASES
 int main(int argc, char **argv) {
 	try {
 		if (argc != 5)
-			throw std::runtime_error("Usage: blah_atlas_packer ASSET_ROOT "
+			throw std::runtime_error("Usage: noon_atlas_packer ASSET_ROOT "
 									 "CONFIG STAGING_DIRECTORY CACHE_FILE");
 		const auto root		= fs::weakly_canonical(fs::absolute(argv[1]));
 		const auto config	= fs::weakly_canonical(fs::absolute(argv[2]));
@@ -538,7 +538,7 @@ int main(int argc, char **argv) {
 
 #else
 std::vector<std::string>
-Blah::generate_package_atlases(const std::map<std::string, fs::path> &sources,
+Noon::generate_package_atlases(const std::map<std::string, fs::path> &sources,
 							   const fs::path &config_path,
 							   const fs::path &output, const fs::path &tool,
 							   std::map<std::string, uint64_t> &signatures) {
@@ -584,10 +584,10 @@ Blah::generate_package_atlases(const std::map<std::string, fs::path> &sources,
 		auto ext = source.extension().u8string();
 		std::transform(ext.begin(), ext.end(), ext.begin(),
 					   [](unsigned char ch) { return std::tolower(ch); });
-		if (ext != ".aseprite" || Blah::AssetGlob::matches_any(exclusions, id))
+		if (ext != ".aseprite" || Noon::AssetGlob::matches_any(exclusions, id))
 			continue;
 		for (auto &group: groups)
-			if (Blah::AssetGlob::matches_any(includes.at(group.name), id)) {
+			if (Noon::AssetGlob::matches_any(includes.at(group.name), id)) {
 				if (fs::file_size(source) > 256ull * 1024 * 1024) {
 					std::cerr << "Texture atlas: " << id
 							  << ": source exceeds atlas read limit\n";

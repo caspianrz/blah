@@ -1,4 +1,4 @@
-#include "../blah_resource_platform.h"
+#include "../resource_platform.h"
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
@@ -14,7 +14,7 @@
 #include <tlhelp32.h>
 #include <windows.h>
 
-namespace Blah::ResourcePlatform {
+namespace Noon::ResourcePlatform {
 	namespace {
 		using Metric   = ResourceMetric;
 		using Category = ResourceCategory;
@@ -235,4 +235,4 @@ namespace Blah::ResourcePlatform {
 			}
 		}
 	}
-} // namespace Blah::ResourcePlatform
+} // namespace Noon::ResourcePlatform

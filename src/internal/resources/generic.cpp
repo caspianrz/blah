@@ -1,4 +1,4 @@
-#include "../blah_resource_platform.h"
+#include "../resource_platform.h"
 
-void Blah::ResourcePlatform::sample(const Due &, Raw &) {
+void Noon::ResourcePlatform::sample(const Due &, Raw &) {
 }

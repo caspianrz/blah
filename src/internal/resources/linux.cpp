@@ -1,4 +1,4 @@
-#include "../blah_resource_platform.h"
+#include "../resource_platform.h"
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
@@ -6,7 +6,7 @@
 #include <sys/resource.h>
 #include <unistd.h>
 
-namespace Blah::ResourcePlatform {
+namespace Noon::ResourcePlatform {
 	namespace {
 		using Metric   = ResourceMetric;
 		using Category = ResourceCategory;
@@ -239,4 +239,4 @@ namespace Blah::ResourcePlatform {
 					   // cannot measure storage IOPS.
 				   });
 	}
-} // namespace Blah::ResourcePlatform
+} // namespace Noon::ResourcePlatform

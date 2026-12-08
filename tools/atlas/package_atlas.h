@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-namespace Blah {
+namespace Noon {
 	std::vector<std::string> generate_package_atlases(
 		const std::map<std::string, std::filesystem::path> &sources,
 		const std::filesystem::path						   &config,

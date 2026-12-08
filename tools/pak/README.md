@@ -1,4 +1,4 @@
-# Virtual assets in Blah
+# Virtual assets in Noon
 
 A virtual identifier has the form `@namespace/relative.identifier.ext`.
 `@namespace.relative.identifier.ext` also resolves to the same entry. An index maps `ui/icons/settings.aseprite` to `ui.icons.settings.aseprite` and
@@ -11,21 +11,21 @@ intentionally override an identifier.
 ## Mounts and resource loading
 
 ```cpp
-#include <blah_resource_manager.h>
+#include <noon/resource_manager.h>
 
-Blah::ResourceManager resources;
+Noon::ResourceManager resources;
 auto& vfs = resources.filesystem();
 
 auto base = development
     ? vfs.mount_directory("@assets", "assets")
     : vfs.mount_archive("@assets", "assets.pak");
-auto font = resources.load<Blah::Font>("@assets/fonts.monocraft.ttf");
-auto sound = resources.load<Blah::Audio>("@assets/audio.click.wav");
-auto sprite = resources.load<Blah::Aseprite>("@assets/ui.button.aseprite");
+auto font = resources.load<Noon::Font>("@assets/fonts.monocraft.ttf");
+auto sound = resources.load<Noon::Audio>("@assets/audio.click.wav");
+auto sprite = resources.load<Noon::Aseprite>("@assets/ui.button.aseprite");
 
 auto file = vfs.resolve("@assets/ui.button.aseprite");
 if (file) {
-    auto stream = file.open(); // Blah::Stream
+    auto stream = file.open(); // Noon::Stream
     const auto& original_path = file.metadata().path;
 }
 
@@ -77,11 +77,11 @@ Build the tool without SDL or graphics dependencies.
 ```sh
 cmake -S tools/pak -B build/pak
 cmake --build build/pak --config Release
-blah-pak pack assets shared-assets -o assets.pak --mount assets --exclude '**/*.tmp'
-blah-pak list assets.pak
-blah-pak inspect assets.pak
-blah-pak verify assets.pak
-blah-pak extract assets.pak -o extracted
+noon-pak pack assets shared-assets -o assets.pak --mount assets --exclude '**/*.tmp'
+noon-pak list assets.pak
+noon-pak inspect assets.pak
+noon-pak verify assets.pak
+noon-pak extract assets.pak -o extracted
 ```
 
 The mount argument validates the intended namespace. Archive identifiers
@@ -94,7 +94,7 @@ all entries. The destination must be new. Source roots and entries reached
 through symlinks are rejected, as are Windows reparse points. Package and
 extract under parent directories you control.
 
-`blah-pak pack --config resources.toml` builds every package in the file.
+`noon-pak pack --config resources.toml` builds every package in the file.
 `--package NAME` selects one and permits an `-o` override. The configuration
 supports `[[package]]` tables with string values and string arrays, comments,
 and multiline arrays. Paths are relative to the configuration file.
@@ -112,10 +112,10 @@ compression = "none"
 
 ## CMake
 
-After adding Blah, declare each package against its consuming executable.
+After adding Noon, declare each package against its consuming executable.
 
 ```cmake
-blah_add_resource_package(
+noon_add_resource_package(
     TARGET example
     NAME assets
     MOUNT assets
@@ -133,22 +133,22 @@ alongside the executable. Installation defaults to the executable install
 directory and accepts `INSTALL_DESTINATION` or `NO_INSTALL`.
 
 Cross-builds build a separate host executable, or use one supplied through
-`BLAH_HOST_PAK_TOOL`. Emscripten delivers each PAK with `--preload-file`
+`NOON_HOST_PAK_TOOL`. Emscripten delivers each PAK with `--preload-file`
 at `/archive-name.pak` by default. Override the virtual runtime location
 with `WEB_PATH` and distribute the generated Emscripten data file with the
-application. Set `BLAH_RESOURCE_TESTS=ON` for the native regression suite.
+application.
 
 ## Texture atlases
 
-Set `BLAH_ATLAS_JSON_INCLUDE_DIR` at CMake configure time to the directory
+Set `NOON_ATLAS_JSON_INCLUDE_DIR` at CMake configure time to the directory
 containing your existing `nlohmann/json.hpp` header. This enables atlas loading
-in Blah and atlas generation in the host PAK tool. Standalone tools configured
-from `tools/pak` accept the same option. If supplying `BLAH_HOST_PAK_TOOL`,
+in Noon and atlas generation in the host PAK tool. Standalone tools configured
+from `tools/pak` accept the same option. If supplying `NOON_HOST_PAK_TOOL`,
 build that executable with atlas support too.
 
 Add an `atlas = "atlas.json"` field to the existing `[[package]]` table.
 The filename is relative to that TOML file. Alternatively, pass
-`ATLAS_CONFIG` to `blah_add_resource_package` or `--atlas` to `blah-pak pack`.
+`ATLAS_CONFIG` to `noon_add_resource_package` or `--atlas` to `noon-pak pack`.
 For example:
 
 ```json
@@ -188,8 +188,8 @@ rejected. The archive uses the existing version 1 PAK format and version 1
 atlas metadata, with fingerprints added for source and page validation.
 
 ```cpp
-using Blah::AtlasPolicy;
-using Blah::SpriteAsset;
+using Noon::AtlasPolicy;
+using Noon::SpriteAsset;
 auto sprite = resources.load<SpriteAsset>("@assets/ui.button.aseprite");
 auto original = resources.load<SpriteAsset>(
     "@assets/ui.button.aseprite", AtlasPolicy::OriginalOnly);
@@ -206,7 +206,7 @@ auto packed = resources.load<SpriteAsset>(
   usable atlas representation. Loading policies have separate cache entries.
 
 `SpriteAsset::subtexture` and `AnimationClip2D::from_aseprite` use the shared
-page texture. Blah batches atlas pages with nearest-neighbor filtering and
+page texture. Noon batches atlas pages with nearest-neighbor filtering and
 clamped sampling. GPU uploads occur on first use, once per page, and subtexture
 handles retain the texture. `SpriteAsset::diagnostics()` reports shared page
 memory once.
@@ -216,8 +216,7 @@ metadata in the build tree next to the archive, with a fingerprint cache per
 group. The package depfile follows source directories, files, atlas
 configuration, and generated entries. Distribution consumes the completed
 archive. The packer removes stale pages, regenerates changed groups, and
-publishes the finished PAK atomically. Set `BLAH_RESOURCE_GPU_TESTS=ON` along
-with `BLAH_RESOURCE_TESTS=ON` to test GPU sharing on a machine with a renderer.
+publishes the finished PAK atomically.
 
 Mount a source directory for development without generating atlases. To use
 atlases with a directory provider, mount a directory that also contains the

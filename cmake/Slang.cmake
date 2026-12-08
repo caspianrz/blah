@@ -1,13 +1,13 @@
 include_guard(GLOBAL)
 
-function(blah_configure_slang)
+function(noon_configure_slang)
     # Slang runs on the build host, including when targeting WebAssembly.
-    find_program(BLAH_SLANGC NAMES slangc
+    find_program(NOON_SLANGC NAMES slangc
         HINTS "$ENV{VULKAN_SDK}/bin" "$ENV{VULKAN_SDK}/Bin"
         NO_CMAKE_FIND_ROOT_PATH
         DOC "Path to the host Slang shader compiler")
-    if(BLAH_SLANGC)
-        set(compiler "${BLAH_SLANGC}")
+    if(NOON_SLANGC)
+        set(compiler "${NOON_SLANGC}")
     else()
         set(version 2026.23.1)
         string(TOLOWER "${CMAKE_HOST_SYSTEM_PROCESSOR}" arch)
@@ -24,31 +24,31 @@ function(blah_configure_slang)
         set(Windows_aarch64 "windows-aarch64.zip;4107778886d39bea591dcb11cb74a2cb9ad85416fd76511489fa1c4d7b359c6a")
         set(package "${${CMAKE_HOST_SYSTEM_NAME}_${arch}}")
         if(NOT package)
-            message(FATAL_ERROR "No Slang prebuilt for ${CMAKE_HOST_SYSTEM_NAME}/${arch}. Set BLAH_SLANGC to a host compiler.")
+            message(FATAL_ERROR "No Slang prebuilt for ${CMAKE_HOST_SYSTEM_NAME}/${arch}. Set NOON_SLANGC to a host compiler.")
         endif()
         list(GET package 0 archive)
         list(GET package 1 sha256)
         include(FetchContent)
-        FetchContent_Declare(blah_slang
+        FetchContent_Declare(noon_slang
             URL "https://github.com/shader-slang/slang/releases/download/v${version}/slang-${version}-${archive}"
             URL_HASH "SHA256=${sha256}"
             SOURCE_SUBDIR prebuilt)
-        FetchContent_MakeAvailable(blah_slang)
-        find_program(compiler NAMES slangc PATHS "${blah_slang_SOURCE_DIR}/bin"
+        FetchContent_MakeAvailable(noon_slang)
+        find_program(compiler NAMES slangc PATHS "${noon_slang_SOURCE_DIR}/bin"
             NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH NO_CACHE REQUIRED)
     endif()
-    message(STATUS "Blah shader compiler: ${compiler}")
-    set_property(TARGET blah PROPERTY BLAH_SLANG_COMPILER "${compiler}")
+    message(STATUS "Noon shader compiler: ${compiler}")
+    set_property(TARGET noon PROPERTY NOON_SLANG_COMPILER "${compiler}")
 endfunction()
 
 # Generate one header exposing a shader stage for each enabled renderer.
-function(blah_compile_shader target name source entry stage)
-    get_target_property(compiler blah BLAH_SLANG_COMPILER)
-    get_target_property(backends blah BLAH_SHADER_BACKENDS)
-    get_target_property(blah_source blah SOURCE_DIR)
+function(noon_compile_shader target name source entry stage)
+    get_target_property(compiler noon NOON_SLANG_COMPILER)
+    get_target_property(backends noon NOON_SHADER_BACKENDS)
+    get_target_property(noon_source noon SOURCE_DIR)
     get_filename_component(source "${source}" ABSOLUTE)
     set(directory "${CMAKE_CURRENT_BINARY_DIR}/include")
-    set(content "#pragma once\n#include <blah_compiled_shader.h>\n")
+    set(content "#pragma once\n#include <noon/compiled_shader.h>\n")
     set(cases "")
     foreach(backend IN LISTS backends)
         set(arguments "")
@@ -76,10 +76,10 @@ function(blah_compile_shader target name source entry stage)
             if(backend STREQUAL "Vulkan")
                 set(format spirv)
                 # SDL's default Vulkan device requests API version 1.0.
-                set(arguments -DBLAH_SDL_GPU -profile spirv_1_0 -warnings-disable 50011)
+                set(arguments -DNOON_SDL_GPU -profile spirv_1_0 -warnings-disable 50011)
             elseif(backend STREQUAL "Metal")
                 set(format metal)
-                set(arguments -DBLAH_SDL_GPU)
+                set(arguments -DNOON_SDL_GPU)
                 set(style text)
             else()
                 # The DXBC target's internal HLSL emission packs constant buffers
@@ -91,7 +91,7 @@ function(blah_compile_shader target name source entry stage)
                 if(backend STREQUAL "D3D12")
                     set(profile sm_5_1)
                 endif()
-                set(arguments -profile "${profile}" -DBLAH_DIRECT3D
+                set(arguments -profile "${profile}" -DNOON_DIRECT3D
                     -no-hlsl-pack-constant-buffer-elements)
                 set(embed_command COMMAND "${compiler}" "${output}"
                     -entry "${entry}" -stage "${stage}" -target dxbc
@@ -104,7 +104,7 @@ function(blah_compile_shader target name source entry stage)
         endif()
         add_custom_command(OUTPUT "${output}" ${extra_outputs}
             COMMAND "${compiler}" "${source}" -entry "${entry}" -stage "${stage}"
-                -I "${blah_source}/shaders" -target "${format}" -matrix-layout-row-major -no-mangle
+                -I "${noon_source}/shaders" -target "${format}" -matrix-layout-row-major -no-mangle
                 -line-directive-mode none ${arguments} -depfile "${depfile}" -o "${output}"
             ${embed_command}
             DEPENDS "${source}" "${compiler}" "${CMAKE_CURRENT_FUNCTION_LIST_FILE}"
@@ -120,7 +120,7 @@ function(blah_compile_shader target name source entry stage)
             string(APPEND cases "\t\tcase RendererType::${backend}: return {nullptr, ${id}, sizeof(${id})};\n")
         endif()
     endforeach()
-    string(APPEND content "namespace Blah::CompiledShaders {\n"
+    string(APPEND content "namespace Noon::CompiledShaders {\n"
         "static inline Stage ${name}(RendererType renderer) {\n\tswitch (renderer) {\n"
         "${cases}\t\tdefault: return {};\n\t}\n}\n}\n")
     file(CONFIGURE OUTPUT "${directory}/${name}.hpp" CONTENT "${content}" @ONLY)

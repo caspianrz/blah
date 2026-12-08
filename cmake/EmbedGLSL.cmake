@@ -1,7 +1,7 @@
 file(READ "${INPUT}" shader)
 string(REPLACE "\r\n" "\n" shader "${shader}")
 
-# Slang emits Vulkan-style GLSL. Blah's GL backend uses loose uniforms,
+# Slang emits Vulkan-style GLSL. Noon's GL backend uses loose uniforms,
 # and GLSL 330 / ES 300 link vertex outputs to fragment inputs by name.
 string(REGEX REPLACE "^#version [0-9]+\n" "" shader "${shader}")
 string(REGEX REPLACE "layout\\((row_major|column_major)\\) (uniform|buffer);\n" "" shader "${shader}")
@@ -27,11 +27,11 @@ while(shader MATCHES "layout\\(location = ([0-9]+)\\)[ \t\n]+${direction} ([A-Za
     set(type "${CMAKE_MATCH_2}")
     set(name "${CMAKE_MATCH_3}")
     string(REPLACE "${declaration}" "${direction} ${type} ${name};" shader "${shader}")
-    string(REGEX REPLACE "(^|[^A-Za-z0-9_])${name}([^A-Za-z0-9_]|$)" "\\1blah_varying_${location}\\2" shader "${shader}")
+    string(REGEX REPLACE "(^|[^A-Za-z0-9_])${name}([^A-Za-z0-9_]|$)" "\\1noon_varying_${location}\\2" shader "${shader}")
 endwhile()
 
 set(precision "")
 if(VERSION STREQUAL "300 es")
     set(precision "precision highp float;\nprecision highp int;\n")
 endif()
-file(WRITE "${OUTPUT}" "inline constexpr char ${NAME}[] = R\"BLAH_GLSL(#version ${VERSION}\n${precision}${shader})BLAH_GLSL\";\n")
+file(WRITE "${OUTPUT}" "inline constexpr char ${NAME}[] = R\"NOON_GLSL(#version ${VERSION}\n${precision}${shader})NOON_GLSL\";\n")

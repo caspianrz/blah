@@ -1,4 +1,4 @@
-#ifdef BLAH_DIRECT3D
+#ifdef NOON_DIRECT3D
 Texture2D u_texture : register(t0);
 SamplerState u_texture_sampler : register(s0);
 #define SAMPLE(uv) u_texture.Sample(u_texture_sampler, uv)

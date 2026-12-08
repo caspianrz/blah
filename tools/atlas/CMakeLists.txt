@@ -1,11 +1,11 @@
 cmake_minimum_required(VERSION 4.0)
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
-    project(BlahAtlasHost LANGUAGES CXX)
+    project(NoonAtlasHost LANGUAGES CXX)
 endif()
 include(AtlasTool.cmake)
-add_executable(blah_atlas_packer)
-blah_add_atlas_tool_sources(blah_atlas_packer)
-if(DEFINED BLAH_ATLAS_HOST_OUTPUT)
-    set_target_properties(blah_atlas_packer PROPERTIES
-        RUNTIME_OUTPUT_DIRECTORY "${BLAH_ATLAS_HOST_OUTPUT}/$<0:>")
+add_executable(noon_atlas_packer)
+noon_add_atlas_tool_sources(noon_atlas_packer)
+if(DEFINED NOON_ATLAS_HOST_OUTPUT)
+    set_target_properties(noon_atlas_packer PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "${NOON_ATLAS_HOST_OUTPUT}/$<0:>")
 endif()

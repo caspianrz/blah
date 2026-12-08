@@ -1,62 +1,62 @@
 include_guard(GLOBAL)
 include(GNUInstallDirs)
 
-set(BLAH_ATLAS_JSON_INCLUDE_DIR "" CACHE PATH "Directory containing nlohmann/json.hpp for texture atlases")
-set(BLAH_HOST_PAK_TOOL "" CACHE FILEPATH "Path to a host-native blah-pak executable")
+set(NOON_ATLAS_JSON_INCLUDE_DIR "" CACHE PATH "Directory containing nlohmann/json.hpp for texture atlases")
+set(NOON_HOST_PAK_TOOL "" CACHE FILEPATH "Path to a host-native noon-pak executable")
 
-function(_blah_get_pak_tool command dependency)
-	if(BLAH_HOST_PAK_TOOL)
-		get_filename_component(tool "${BLAH_HOST_PAK_TOOL}" ABSOLUTE)
+function(_noon_get_pak_tool command dependency)
+	if(NOON_HOST_PAK_TOOL)
+		get_filename_component(tool "${NOON_HOST_PAK_TOOL}" ABSOLUTE)
 		if(NOT EXISTS "${tool}")
-			message(FATAL_ERROR "BLAH_HOST_PAK_TOOL does not exist: ${tool}")
+			message(FATAL_ERROR "NOON_HOST_PAK_TOOL does not exist: ${tool}")
 		endif()
 		set(dep "${tool}")
 	elseif(CMAKE_CROSSCOMPILING)
-		if(NOT TARGET blah_host_pak)
+		if(NOT TARGET noon_host_pak)
 			include(ExternalProject)
-			set(binary_dir "${CMAKE_BINARY_DIR}/blah-host-pak")
+			set(binary_dir "${CMAKE_BINARY_DIR}/noon-host-pak")
 			set(suffix "")
 			if(CMAKE_HOST_WIN32)
 				set(suffix ".exe")
 			endif()
-			set(executable "${binary_dir}/bin/blah-pak${suffix}")
+			set(executable "${binary_dir}/bin/noon-pak${suffix}")
 			set(atlas_args "")
-			if(BLAH_ATLAS_JSON_INCLUDE_DIR)
+			if(NOON_ATLAS_JSON_INCLUDE_DIR)
 				FetchContent_GetProperties(glm SOURCE_DIR glm_host_source)
 				list(APPEND atlas_args
-					"-DBLAH_ATLAS_JSON_INCLUDE_DIR=${BLAH_ATLAS_JSON_INCLUDE_DIR}"
+					"-DNOON_ATLAS_JSON_INCLUDE_DIR=${NOON_ATLAS_JSON_INCLUDE_DIR}"
 					"-DFETCHCONTENT_SOURCE_DIR_GLM=${glm_host_source}")
 			endif()
-			ExternalProject_Add(blah_host_pak
+			ExternalProject_Add(noon_host_pak
 				SOURCE_DIR "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../tools/pak"
 				BINARY_DIR "${binary_dir}"
 				CONFIGURE_COMMAND "${CMAKE_COMMAND}" -E env --unset=CC --unset=CXX
 					--unset=CMAKE_TOOLCHAIN_FILE "${CMAKE_COMMAND}" -S <SOURCE_DIR>
 					-B <BINARY_DIR> -G "${CMAKE_GENERATOR}"
 					"-DCMAKE_BUILD_TYPE=Release" ${atlas_args}
-					"-DBLAH_PAK_OUTPUT_DIR=${binary_dir}/bin"
+					"-DNOON_PAK_OUTPUT_DIR=${binary_dir}/bin"
 				BUILD_COMMAND "${CMAKE_COMMAND}" --build <BINARY_DIR> --config Release
 				BUILD_BYPRODUCTS "${executable}"
 				BUILD_ALWAYS TRUE
 				INSTALL_COMMAND ""
 			)
-			set_property(TARGET blah_host_pak PROPERTY BLAH_PAK_EXECUTABLE "${executable}")
+			set_property(TARGET noon_host_pak PROPERTY NOON_PAK_EXECUTABLE "${executable}")
 		endif()
-		get_property(tool TARGET blah_host_pak PROPERTY BLAH_PAK_EXECUTABLE)
-		set(dep blah_host_pak "${tool}")
+		get_property(tool TARGET noon_host_pak PROPERTY NOON_PAK_EXECUTABLE)
+		set(dep noon_host_pak "${tool}")
 	else()
-		set(tool "$<TARGET_FILE:blah-pak>")
-		set(dep blah-pak)
+		set(tool "$<TARGET_FILE:noon-pak>")
+		set(dep noon-pak)
 	endif()
 	set(${command} "${tool}" PARENT_SCOPE)
 	set(${dependency} "${dep}" PARENT_SCOPE)
 endfunction()
 
-function(blah_add_resource_package)
+function(noon_add_resource_package)
 	cmake_parse_arguments(PARSE_ARGV 0 P "NO_INSTALL"
 		"TARGET;NAME;MOUNT;OUTPUT;CONFIG;WEB_PATH;INSTALL_DESTINATION;ATLAS_CONFIG" "DIRECTORIES;INCLUDE;EXCLUDE")
 	if(P_UNPARSED_ARGUMENTS OR P_KEYWORDS_MISSING_VALUES OR NOT P_TARGET OR NOT P_NAME OR NOT P_OUTPUT)
-		message(FATAL_ERROR "blah_add_resource_package requires TARGET, NAME and OUTPUT")
+		message(FATAL_ERROR "noon_add_resource_package requires TARGET, NAME and OUTPUT")
 	endif()
 	if(NOT TARGET "${P_TARGET}")
 		message(FATAL_ERROR "Unknown resource package target: ${P_TARGET}")
@@ -96,7 +96,7 @@ function(blah_add_resource_package)
 		list(APPEND depends "${atlas_config}")
 	endif()
 
-	_blah_get_pak_tool(tool tool_dependencies)
+	_noon_get_pak_tool(tool tool_dependencies)
 	set(package_target "${P_TARGET}-resources-${P_NAME}")
 	set(stamp "${CMAKE_CURRENT_BINARY_DIR}/${package_target}.stamp")
 	set(depfile "${stamp}.d")

@@ -1,11 +1,11 @@
 #pragma once
 
 #include <array>
-#include <blah_math.h>
+#include <noon/math.h>
 #include <numeric>
 #include <vector>
 
-namespace Blah::Internal {
+namespace Noon::Internal {
 	using Triangle2D = std::array<Vec2, 3>;
 	inline double polygon_cross(Vec2 a, Vec2 b, Vec2 c) {
 		const auto u = glm::dvec2(b) - glm::dvec2(a);
@@ -81,4 +81,4 @@ namespace Blah::Internal {
 		}
 		return !triangles.empty();
 	}
-} // namespace Blah::Internal
+} // namespace Noon::Internal
