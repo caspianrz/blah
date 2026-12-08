@@ -1272,10 +1272,11 @@ namespace Blah {
 		// create the default batch shader
 		default_batcher_shader = Shader::create(CompiledShaders::batch_shader_data(info.type));
 
-		return true;
+		return static_cast<bool>(default_batcher_shader);
 	}
 
 	void Renderer_OpenGL::shutdown() {
+		default_batcher_shader.reset();
 #ifndef __EMSCRIPTEN__
 		if (timer_query)
 			delete_queries(1, &timer_query);

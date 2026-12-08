@@ -9,6 +9,8 @@
 #include <SDL3/SDL.h>
 
 // for File Reading / Writing
+#include <algorithm>
+#include <cstring>
 #include <filesystem>
 
 // Windows requires a few extra includes
@@ -99,6 +101,32 @@ namespace Blah {
 
 using namespace Blah;
 
+namespace {
+	void configure_gl_attributes() {
+#ifdef __EMSCRIPTEN__
+		SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+		SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+		SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK,
+							SDL_GL_CONTEXT_PROFILE_ES);
+#else
+		SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+		SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
+		SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK,
+							SDL_GL_CONTEXT_PROFILE_CORE);
+		SDL_GL_SetAttribute(SDL_GL_CONTEXT_FLAGS,
+							SDL_GL_CONTEXT_FORWARD_COMPATIBLE_FLAG);
+		SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
+
+		// TODO:
+		// This should be controlled via the gfx api somehow?
+		SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
+		SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 8);
+		SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS, 1);
+		SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, 4);
+#endif
+	}
+} // namespace
+
 bool Platform::init(const Config &config) {
 	// TODO:
 	// control this via some kind of config flag
@@ -132,26 +160,7 @@ bool Platform::init(const Config &config) {
 	if (config.renderer_type == RendererType::OpenGL) {
 		flags |= SDL_WINDOW_OPENGL;
 
-#ifdef __EMSCRIPTEN__
-		SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
-		SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
-		SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
-#else
-		SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
-		SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
-		SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK,
-							SDL_GL_CONTEXT_PROFILE_CORE);
-		SDL_GL_SetAttribute(SDL_GL_CONTEXT_FLAGS,
-							SDL_GL_CONTEXT_FORWARD_COMPATIBLE_FLAG);
-		SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
-
-		// TODO:
-		// This should be controlled via the gfx api somehow?
-		SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
-		SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 8);
-		SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS, 1);
-		SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, 4);
-#endif
+		configure_gl_attributes();
 	}
 
 	// create the window
@@ -188,9 +197,11 @@ void Platform::shutdown() {
 
 	if (sdl3_user_path_value != nullptr)
 		SDL_free(sdl3_user_path_value);
+	sdl3_user_path_value = nullptr;
 
 	if (sdl3_clipboard_text != nullptr)
 		SDL_free(sdl3_clipboard_text);
+	sdl3_clipboard_text = nullptr;
 
 	SDL_Quit();
 }
@@ -434,17 +445,14 @@ void Platform::present() {
 
 void Platform::set_app_flags(u32 flags) {
 	// Toggle Fullscreen
-	SDL_SetWindowFullscreen(sdl3_window, (flags & Flags::Fullscreen) != 0);
+	if (bool(SDL_GetWindowFlags(sdl3_window) & SDL_WINDOW_FULLSCREEN) !=
+		bool(flags & Flags::Fullscreen))
+		SDL_SetWindowFullscreen(sdl3_window, (flags & Flags::Fullscreen) != 0);
 
 	// Toggle Resizable
 	SDL_SetWindowResizable(sdl3_window,
 						   ((flags & Flags::Resizable) != 0) ? true : false);
 
-	// Toggle V-Sync for OpenGL
-#ifndef __EMSCRIPTEN__
-	if (App::renderer().type == RendererType::OpenGL)
-		SDL_GL_SetSwapInterval(((flags & Flags::VSync) != 0) ? 1 : 0);
-#endif
 }
 
 const char *Platform::get_title() {
@@ -623,4 +631,157 @@ void *Platform::win32_get_hwnd() {
 
 void Platform::open_url(const char *url) {
 	SDL_OpenURL(url);
+}
+
+std::string Platform::preference_path(const char *application) {
+	auto	   *path   = SDL_GetPrefPath(nullptr, application);
+	std::string result = path ? path : "";
+	SDL_free(path);
+	return result;
+}
+
+void Platform::sleep_microseconds(u64 microseconds) {
+	SDL_DelayNS(microseconds * 1000);
+}
+
+bool Platform::set_swap_interval(int interval) {
+	return SDL_GL_SetSwapInterval(interval);
+}
+
+int Platform::swap_interval() {
+	int interval = 0;
+	SDL_GL_GetSwapInterval(&interval);
+	return interval;
+}
+
+bool Platform::renderer_supported(RendererType type) {
+	switch (type) {
+		case RendererType::OpenGL: {
+			if (SDL_GetWindowFlags(sdl3_window) & SDL_WINDOW_OPENGL)
+				return true;
+			configure_gl_attributes();
+			auto *probe = SDL_CreateWindow(
+				"OpenGL probe", 64, 64, SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN);
+			if (!probe)
+				return false;
+			const auto context = SDL_GL_CreateContext(probe);
+			if (context)
+				SDL_GL_DestroyContext(context);
+			SDL_DestroyWindow(probe);
+			return context != nullptr;
+		}
+		case RendererType::Vulkan:
+			return SDL_GPUSupportsShaderFormats(SDL_GPU_SHADERFORMAT_SPIRV,
+												"vulkan");
+		case RendererType::Metal:
+			return SDL_GPUSupportsShaderFormats(SDL_GPU_SHADERFORMAT_MSL,
+												"metal");
+		default:
+			return true;
+	}
+}
+
+std::vector<DisplayInfo> Platform::displays() {
+	int						 count = 0;
+	auto					*ids   = SDL_GetDisplays(&count);
+	std::vector<DisplayInfo> result;
+	for (int i = 0; ids && i < count; ++i) {
+		const auto	id		= ids[i];
+		const auto *desktop = SDL_GetDesktopDisplayMode(id);
+		if (!desktop)
+			continue;
+		const auto *name = SDL_GetDisplayName(id);
+		DisplayInfo display{
+			id, name ? name : "Display", {desktop->w, desktop->h}, {}};
+		int	   mode_count = 0;
+		auto **modes	  = SDL_GetFullscreenDisplayModes(id, &mode_count);
+		for (int m = 0; modes && m < mode_count; ++m) {
+			const Point size{modes[m]->w, modes[m]->h};
+			if (std::find(display.resolutions.begin(),
+						  display.resolutions.end(),
+						  size) == display.resolutions.end())
+				display.resolutions.push_back(size);
+		}
+		SDL_free(modes);
+		result.push_back(std::move(display));
+	}
+	SDL_free(ids);
+	const auto primary = SDL_GetPrimaryDisplay();
+	const auto first   = std::find_if(result.begin(), result.end(),
+									  [primary](const DisplayInfo &display) {
+										return display.id == primary;
+									  });
+	if (first != result.end())
+		std::rotate(result.begin(), first, first + 1);
+	return result;
+}
+
+bool Platform::can_move_between_displays() {
+	const auto *driver = SDL_GetCurrentVideoDriver();
+	return driver && std::strcmp(driver, "wayland") != 0;
+}
+
+WindowState Platform::window_state() {
+	WindowState state;
+	state.display = SDL_GetDisplayForWindow(sdl3_window);
+	get_position(&state.position.x, &state.position.y);
+	get_size(&state.size.x, &state.size.y);
+	if (SDL_GetWindowFlags(sdl3_window) & SDL_WINDOW_FULLSCREEN) {
+		if (const auto *mode = SDL_GetWindowFullscreenMode(sdl3_window)) {
+			state.mode = WindowMode::Fullscreen;
+			state.size = {mode->w, mode->h};
+		} else {
+			state.mode = WindowMode::Borderless;
+		}
+	}
+	return state;
+}
+
+bool Platform::set_window_state(const WindowState &state,
+								bool			   restore_position) {
+	const auto previous = window_state();
+	const auto display	= state.display ? state.display : previous.display;
+	const bool move		= display != previous.display;
+	if (move && !can_move_between_displays())
+		return false;
+	if (state.size.x <= 0 || state.size.y <= 0)
+		return false;
+	SDL_DisplayMode mode{};
+	if (state.mode == WindowMode::Fullscreen &&
+		(!SDL_GetClosestFullscreenDisplayMode(display, state.size.x,
+											  state.size.y, 0, true, &mode) ||
+		 mode.w != state.size.x || mode.h != state.size.y))
+		return false;
+
+	// SDL requires leaving fullscreen before moving the window to another
+	// display.
+	if (previous.mode != WindowMode::Windowed &&
+		(!SDL_SetWindowFullscreen(sdl3_window, false) ||
+		 !SDL_SyncWindow(sdl3_window)))
+		return false;
+	if (move && (!SDL_SetWindowPosition(
+					 sdl3_window, SDL_WINDOWPOS_CENTERED_DISPLAY(display),
+					 SDL_WINDOWPOS_CENTERED_DISPLAY(display)) ||
+				 !SDL_SyncWindow(sdl3_window)))
+		return false;
+
+	if (state.mode == WindowMode::Windowed) {
+		if (!SDL_SetWindowSize(sdl3_window, state.size.x, state.size.y))
+			return false;
+		if (restore_position && can_move_between_displays() &&
+			!SDL_SetWindowPosition(sdl3_window, state.position.x,
+								   state.position.y))
+			return false;
+	} else {
+		if (!SDL_SetWindowFullscreenMode(
+				sdl3_window,
+				state.mode == WindowMode::Fullscreen ? &mode : nullptr) ||
+			!SDL_SetWindowFullscreen(sdl3_window, true))
+			return false;
+	}
+	if (!SDL_SyncWindow(sdl3_window))
+		return false;
+	const auto actual = window_state();
+	return actual.display == display && actual.mode == state.mode &&
+		   (state.mode == WindowMode::Borderless || actual.size == state.size);
 }

@@ -12,7 +12,8 @@
 namespace Blah {
 	namespace Internal {
 		void begin_render_stats();
-		void end_render_stats();
+		void end_render_stats(double cpu_render_ms);
+		void record_sprite();
 		void record_batch_flush(BatchFlushCause cause);
 #ifdef BLAH_TEXTURE_ATLASES
 		void reset_sprite_assets();

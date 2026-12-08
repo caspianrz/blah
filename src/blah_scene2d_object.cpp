@@ -672,6 +672,8 @@ void Scene2D::render_to(const TargetRef &target, Camera2D *selected,
 	if (destination != output) {
 		if (!m_effects)
 			m_effects = std::make_unique<PostProcess>();
+		m_effects->sampler = TextureSampler(
+			TextureFilter::Nearest, TextureWrap::Clamp, TextureWrap::Clamp);
 		if (!m_effects->render(destination->texture(0), m_passes, output))
 			m_effects->render(destination->texture(0), {}, output);
 	}

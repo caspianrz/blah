@@ -1,3 +1,4 @@
+#include "internal/blah_internal.h"
 #include "scene2d/polygon.h"
 #include <blah_app.h>
 #include <blah_batch.h>
@@ -270,6 +271,9 @@ std::optional<Rectf> Sprite2D::local_bounds() const {
 }
 
 void Sprite2D::on_draw(RenderContext2D &context) {
+	if (!m_image.texture)
+		return;
+	Internal::record_sprite();
 	if (!m_flip_x && !m_flip_y) {
 		context.texture(m_image);
 		return;
@@ -478,17 +482,22 @@ std::optional<Rectf> AnimatedSprite2D::local_bounds() const {
 
 void AnimatedSprite2D::on_draw(RenderContext2D &context) {
 	if (m_clip)
-		if (auto *frame = m_clip->sample(m_time, false))
+		if (auto *frame = m_clip->sample(m_time, false);
+			frame && frame->texture) {
+			Internal::record_sprite();
 			context.texture(*frame);
+		}
 }
 
 void SpriteBatch2D::on_draw(RenderContext2D &context) {
 	for (const auto &element: m_elements)
-		if (element.visible)
+		if (element.visible && element.image.texture) {
+			Internal::record_sprite();
 			context.texture(element.image,
 							Math::affine(element.position, Vec2(0),
 										 element.scale, element.rotation),
 							element.color);
+		}
 }
 
 bool RenderContext2D::overlaps_clip(Rectf bounds) const {

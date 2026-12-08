@@ -316,7 +316,8 @@ namespace Blah {
 		void update() override {}
 		void before_render() override;
 		void after_render() override;
-		void set_app_flags(u32 flags) override;
+		bool set_swap_interval(int interval) override;
+		bool supports_swap_interval(int interval) const override;
 		bool get_draw_size(int *w, int *h) override;
 		void render(const DrawCall &pass) override;
 		void clear_backbuffer(Color color, float depth, u8 stencil, ClearMask mask) override;
@@ -449,21 +450,23 @@ namespace Blah {
 		return true;
 	}
 
-	void Renderer_Metal::set_app_flags(u32 flags) {
-		auto mode = SDL_GPU_PRESENTMODE_VSYNC;
-		if (!(flags & Flags::VSync)) {
-			if (SDL_WindowSupportsGPUPresentMode(gpu->handle, window,
-												 SDL_GPU_PRESENTMODE_IMMEDIATE))
-				mode = SDL_GPU_PRESENTMODE_IMMEDIATE;
-			else if (SDL_WindowSupportsGPUPresentMode(gpu->handle, window,
-													  SDL_GPU_PRESENTMODE_MAILBOX))
-				mode = SDL_GPU_PRESENTMODE_MAILBOX;
-		}
-		if (mode != present_mode &&
-			gpu_ok(SDL_SetGPUSwapchainParameters(gpu->handle, window,
-												 SDL_GPU_SWAPCHAINCOMPOSITION_SDR, mode),
-				   "set present mode"))
-			present_mode = mode;
+	bool Renderer_Metal::supports_swap_interval(int interval) const {
+		const auto mode = interval ? SDL_GPU_PRESENTMODE_VSYNC
+								   : SDL_GPU_PRESENTMODE_IMMEDIATE;
+		return SDL_WindowSupportsGPUPresentMode(gpu->handle, window, mode);
+	}
+
+	bool Renderer_Metal::set_swap_interval(int interval) {
+		const auto mode = interval ? SDL_GPU_PRESENTMODE_VSYNC
+								   : SDL_GPU_PRESENTMODE_IMMEDIATE;
+		if (mode == present_mode)
+			return true;
+		if (!supports_swap_interval(interval) ||
+			!SDL_SetGPUSwapchainParameters(
+				gpu->handle, window, SDL_GPU_SWAPCHAINCOMPOSITION_SDR, mode))
+			return false;
+		present_mode = mode;
+		return true;
 	}
 
 	void Renderer_Metal::before_render() {

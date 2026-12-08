@@ -163,6 +163,11 @@ namespace Blah {
 		void update(float delta);
 		void render(const TargetRef &target = {});
 		void resize(int width, int height);
+		// Present the scene through a fixed logical raster at an integer
+		// multiple. A zero size disables this; smaller windows use the regular
+		// viewport.
+		void  set_integer_presentation(Point raster_size);
+		Point presentation_size(Point drawable_size) const;
 
 		SceneHandle current() const;
 		SceneHandle previous() const;
@@ -211,6 +216,13 @@ namespace Blah {
 		std::unique_ptr<Active>				m_active;
 		TargetRef							m_outgoing;
 		TargetRef							m_incoming;
+		TargetRef							m_present_target;
+		std::unique_ptr<Batch>				m_present_batch;
+		Point								m_raster_size{0, 0};
+		Rectf								m_present_viewport;
+		Point								m_drawable_size{0, 0};
+		void								update_presentation(Point drawable);
+		Vec2 presentation_pointer(Vec2 screen, Vec2 drawable) const;
 		std::unique_ptr<Batch>				m_batch;
 		bool								m_busy		 = false;
 		bool								m_text_input = false;

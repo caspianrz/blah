@@ -171,6 +171,13 @@ namespace Blah {
 	enum class BatchFlushCause { texture, sampler, material, blend, scissor, layer, submit, count };
 
 	struct RenderFrameStats {
+		double cpu_render_ms = 0;
+		u64	   sprites		 = 0;
+		// Nominal texel bytes of live application textures and target
+		// attachments. Driver allocations, swapchains and padding are not
+		// included.
+		u64 texture_bytes  = 0;
+		u64 render_targets = 0;
 		u64 draw_calls = 0;
 		// Nonempty texture slots submitted to the backend with draw calls.
 		u64 texture_bindings = 0;
@@ -411,7 +418,7 @@ namespace Blah {
 		Texture &operator=(Texture &&)		= delete;
 
 		// Default Destructor
-		virtual ~Texture() = default;
+		virtual ~Texture();
 
 		// Creates a new Texture.
 		// If the Texture creation fails, it will return an invalid TextureRef.
@@ -463,6 +470,11 @@ namespace Blah {
 
 		// Returns true if the Texture is part of a FrameBuffer
 		virtual bool is_framebuffer() const = 0;
+
+	  private:
+		friend class Target;
+		u64	 m_tracked_bytes = 0;
+		void track_storage();
 	};
 
 	// Up to 4 color textures + 1 depth/stencil
@@ -475,6 +487,9 @@ namespace Blah {
 	  protected:
 		Target() = default;
 
+	  private:
+		bool m_tracked = false;
+
 	  public:
 		// Copy / Moves not allowed
 		Target(const Target &)			  = delete;
@@ -483,7 +498,7 @@ namespace Blah {
 		Target &operator=(Target &&)	  = delete;
 
 		// Default Destructor
-		virtual ~Target() = default;
+		virtual ~Target();
 
 		// Creates a new Target with a single Color texture
 		// If the Target creation fails, it will return an invalid TargetRef.

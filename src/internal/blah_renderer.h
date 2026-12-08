@@ -33,8 +33,13 @@ namespace Blah {
 		// Called after renderings ends
 		virtual void after_render() = 0;
 
-		// Called when the App sets flags
-		virtual void set_app_flags(u32 flags) {
+		// Direct3D reads the flag when presenting. Other backends can reject
+		// unsupported swap intervals before the application flag is changed.
+		virtual bool supports_swap_interval(int) const {
+			return true;
+		}
+		virtual bool set_swap_interval(int) {
+			return true;
 		}
 
 		// Optional implementation to get the drawable backbuffer size in

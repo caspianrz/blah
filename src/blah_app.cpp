@@ -9,6 +9,8 @@
 #include <blah_time.h>
 #include <blah_resource_monitor.h>
 
+#include <algorithm>
+
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
 #include <emscripten/html5.h>
@@ -27,7 +29,11 @@ namespace {
 	u64		  app_time_accumulator = 0;
 	u32		  app_flags			   = 0;
 	TargetRef app_backbuffer;
-	Renderer *app_renderer_api;
+	Renderer					 *app_renderer_api = nullptr;
+	int							  foreground_limit = 0, background_limit = 0;
+	u64							  last_render_start = 0;
+	bool						  rendered			= false;
+	bool						  pacing_enabled	= false;
 
 	void get_drawable_size(int *w, int *h) {
 		// Some renderer implementations might return their own size
@@ -89,6 +95,8 @@ bool App::run(const Config *c) {
 	BLAH_ASSERT(!app_is_running, "The Application is already running");
 
 	// copy config over
+	if (!c)
+		return false;
 	app_config = *c;
 
 	// exit the application by default
@@ -119,35 +127,31 @@ bool App::run(const Config *c) {
 	app_flags	   = app_config.flags;
 	app_backbuffer = TargetRef(new BackBuffer());
 
-	// initialize the system
-	{
-		if (!Platform::init(app_config)) {
-			Log::error("Failed to initialize Platform module");
-			Internal::app_shutdown();
+	const auto initialize_renderer = [] {
+		if (!Platform::init(app_config))
 			return false;
-		}
-	}
-
-	// initialize audio
-	if (get_flag(Flags::AudioEnabled))
-		set_audio_system(true);
-
-	// initialize graphics
-	{
 		app_renderer_api =
 			Renderer::try_make_renderer(app_config.renderer_type);
-		if (app_renderer_api == nullptr) {
-			Log::error("Renderer module was not found");
-			Internal::app_shutdown();
+		return app_renderer_api && app_renderer_api->init();
+	};
+	if (!initialize_renderer()) {
+		const auto fallback = Renderer::default_type();
+		const bool retry	= app_config.renderer_fallback &&
+							  app_config.renderer_type != fallback;
+		Internal::app_shutdown();
+		if (!retry) {
+			Log::error("Failed to initialize the requested renderer");
 			return false;
 		}
-
-		if (!app_renderer_api->init()) {
-			Log::error("Failed to initialize Renderer module");
-			Internal::app_shutdown();
-			return false;
-		}
+		Log::warn(
+			"Requested renderer failed; retrying with the platform default");
+		Config config			 = *c;
+		config.renderer_type	 = fallback;
+		config.renderer_fallback = false;
+		return App::run(&config);
 	}
+	if (get_flag(Flags::AudioEnabled))
+		set_audio_system(true);
 
 	auto &graphics = app_renderer_api->hardware;
 	graphics.instancing = app_renderer_api->info.instancing;
@@ -157,7 +161,17 @@ bool App::run(const Config *c) {
 
 	// apply default flags
 	Platform::set_app_flags(app_flags);
-	app_renderer_api->set_app_flags(app_flags);
+#ifndef __EMSCRIPTEN__
+	if (!set_swap_interval(get_flag(Flags::VSync) ? 1 : 0)) {
+		// SDL GPU swapchains are created in synchronized mode. OpenGL can
+		// query the actual interval when the driver rejects the request.
+		if (renderer().type != RendererType::OpenGL ||
+			Platform::swap_interval())
+			app_flags |= Flags::VSync;
+		else
+			app_flags &= ~Flags::VSync;
+	}
+#endif
 
 	// input + poll the platform once
 	Internal::input_init();
@@ -224,6 +238,18 @@ void Internal::app_step() {
 	};
 
 	bool is_fixed_timestep = App::get_flag(Flags::FixedTimestep);
+#if !defined(__EMSCRIPTEN__)
+	const int  limit	 = App::focused() ? foreground_limit : background_limit;
+	const u64  interval	 = limit > 0 ? Time::ticks_per_second / limit : 0;
+	const u64  frame_due = rendered ? last_render_start + interval : 0;
+	const bool paced	 = pacing_enabled;
+#else
+	constexpr int  limit	 = 0;
+	constexpr bool paced	 = false;
+	constexpr u64  frame_due = 0;
+#endif
+
+	bool simulation_behind = false;
 
 	// Update in Fixed Timestep
 	if (is_fixed_timestep) {
@@ -238,9 +264,14 @@ void Internal::app_step() {
 #ifndef __EMSCRIPTEN__
 		// do not let us run too fast
 		while (app_time_accumulator < time_target) {
-			int milliseconds = (int) (time_target - app_time_accumulator) /
-							   (Time::ticks_per_second / 1000);
-			Platform::sleep(milliseconds);
+			// Wake for whichever comes first: the next simulation tick or
+			// frame.
+			if (paced && ticks_curr >= frame_due)
+				break;
+			auto wait = time_target - app_time_accumulator;
+			if (paced)
+				wait = std::min(wait, frame_due - ticks_curr);
+			Platform::sleep_microseconds(wait);
 
 			ticks_curr	  = Platform::ticks();
 			ticks_diff	  = ticks_curr - app_time_last;
@@ -250,14 +281,16 @@ void Internal::app_step() {
 
 #endif
 
-		// Do not allow us to fall behind too many updates
-		// (otherwise we'll get spiral of death)
+		// Paced presentation skips renders during catch-up instead of dropping
+		// fixed simulation ticks. Legacy loops retain their bounded debt.
 		u64 time_maximum = app_config.max_updates * time_target;
-		if (app_time_accumulator > time_maximum)
+		if (!paced && app_time_accumulator > time_maximum)
 			app_time_accumulator = time_maximum;
 
 		// do as many updates as we can
-		while (app_time_accumulator >= time_target) {
+		for (int update = 0; update < app_config.max_updates &&
+							 app_time_accumulator >= time_target;
+			 ++update) {
 			app_time_accumulator -= time_target;
 
 			Time::delta = (1.0f / app_config.target_framerate);
@@ -277,10 +310,17 @@ void Internal::app_step() {
 
 			step();
 		}
+		simulation_behind = app_time_accumulator >= time_target;
 	}
 	// Update with Variable Timestep
 	else {
-		u64 ticks_curr = Platform::ticks();
+		auto ticks_curr = Platform::ticks();
+#ifndef __EMSCRIPTEN__
+		if (ticks_curr < frame_due) {
+			Platform::sleep_microseconds(frame_due - ticks_curr);
+			ticks_curr = Platform::ticks();
+		}
+#endif
 		u64 ticks_diff = ticks_curr - app_time_last;
 		app_time_last  = ticks_curr;
 		app_time_accumulator += ticks_diff;
@@ -299,22 +339,33 @@ void Internal::app_step() {
 		}
 	}
 
-	// Draw Frame
-	{
+	// A fixed simulation tick can finish before the next presentation is due.
+	const auto render_start = Platform::ticks();
+	if (!app_is_exiting && !simulation_behind && render_start >= frame_due) {
+		last_render_start = render_start;
+		rendered		  = true;
 		Internal::begin_render_stats();
 		app_renderer_api->before_render();
 		if (app_config.on_render != nullptr)
 			app_config.on_render();
-		if (app_config.automatic_scenes && app_scenes)
+		if (app_config.automatic_scenes && app_scenes) {
+			app_scenes->resize(app_backbuffer->width(),
+							   app_backbuffer->height());
 			app_scenes->render();
+		}
+		const auto cpu_render_ms = (Platform::ticks() - render_start) * .001;
 		app_renderer_api->after_render();
-		Internal::end_render_stats();
+		Internal::end_render_stats(cpu_render_ms);
 #if defined(BLAH_TEXTURE_ATLASES) && defined(BLAH_NO_SHARED_PTR)
 		Internal::trim_sprite_textures();
 #endif
 		Platform::present();
-		ResourceMonitor::update(is_fixed_timestep ? app_config.target_framerate
-											   : app_config.resource_frame_budget_fps);
+		const auto frame_budget =
+			paced && limit > 0 ? limit
+							   : (!paced && is_fixed_timestep
+									  ? app_config.target_framerate
+									  : app_config.resource_frame_budget_fps);
+		ResourceMonitor::update(frame_budget);
 	}
 
 	// Update audio
@@ -359,6 +410,10 @@ void Internal::app_shutdown() {
 	app_time_last		 = 0;
 	app_time_accumulator = 0;
 	app_backbuffer		 = TargetRef();
+	foreground_limit = background_limit = 0;
+	pacing_enabled						= false;
+	last_render_start					= 0;
+	rendered							= false;
 
 	// clear static Time state
 	Time::ticks			   = 0;
@@ -435,7 +490,15 @@ bool App::focused() {
 void App::set_flag(u32 flag, bool enabled) {
 	BLAH_ASSERT_RUNNING();
 
-	u32 was = app_flags;
+#ifndef __EMSCRIPTEN__
+	if ((flag & Flags::VSync) && app_renderer_api) {
+		if (!set_swap_interval(enabled ? 1 : 0))
+			Log::warn(
+				"The active renderer rejected the requested swap interval");
+		flag &= ~Flags::VSync;
+	}
+#endif
+	const u32 was = app_flags;
 
 	if (enabled)
 		app_flags |= flag;
@@ -443,10 +506,7 @@ void App::set_flag(u32 flag, bool enabled) {
 		app_flags &= ~flag;
 
 	if (was != app_flags) {
-		// tell platform & renderer
 		Platform::set_app_flags(app_flags);
-		if (app_renderer_api)
-			app_renderer_api->set_app_flags(app_flags);
 
 		// potentially toggle audio system
 		set_audio_system(get_flag(Flags::AudioEnabled));
@@ -467,6 +527,86 @@ const RendererInfo &App::renderer() {
 const TargetRef &App::backbuffer() {
 	BLAH_ASSERT_RUNNING();
 	return app_backbuffer;
+}
+
+std::string App::preference_path(const char *application) {
+	return Platform::preference_path(application);
+}
+
+const char *App::renderer_name(RendererType type) {
+	switch (type) {
+		case RendererType::OpenGL:
+			return "OpenGL";
+		case RendererType::D3D11:
+			return "Direct3D 11";
+		case RendererType::D3D12:
+			return "Direct3D 12";
+		case RendererType::Vulkan:
+			return "Vulkan";
+		case RendererType::Metal:
+			return "Metal";
+		default:
+			return "Automatic";
+	}
+}
+
+std::vector<RendererType> App::available_renderers() {
+	std::vector<RendererType> result;
+	for (auto type:
+		 {RendererType::OpenGL, RendererType::D3D11, RendererType::D3D12,
+		  RendererType::Vulkan, RendererType::Metal}) {
+		std::unique_ptr<Renderer> renderer(Renderer::try_make_renderer(type));
+		if (renderer &&
+			((app_renderer_api && type == app_renderer_api->info.type) ||
+			 Platform::renderer_supported(type)))
+			result.push_back(type);
+	}
+	return result;
+}
+
+std::vector<DisplayInfo> App::displays() {
+	return Platform::displays();
+}
+bool App::can_move_between_displays() {
+	return Platform::can_move_between_displays();
+}
+WindowState App::window_state() {
+	return Platform::window_state();
+}
+
+bool App::set_window_state(const WindowState &state, bool restore_position) {
+	const bool success = Platform::set_window_state(state, restore_position);
+	if (window_state().mode == WindowMode::Windowed)
+		app_flags &= ~Flags::Fullscreen;
+	else
+		app_flags |= Flags::Fullscreen;
+	return success;
+}
+
+bool App::supports_swap_interval(int interval) {
+	return app_renderer_api && (interval == 0 || interval == 1) &&
+		   app_renderer_api->supports_swap_interval(interval);
+}
+
+bool App::set_swap_interval(int interval) {
+	if (interval != 0 && interval != 1)
+		return false;
+	const auto type = renderer().type;
+	if (type == RendererType::OpenGL
+			? !Platform::set_swap_interval(interval)
+			: !app_renderer_api->set_swap_interval(interval))
+		return false;
+	if (interval)
+		app_flags |= Flags::VSync;
+	else
+		app_flags &= ~Flags::VSync;
+	return true;
+}
+
+void App::set_frame_limits(int foreground, int background) {
+	pacing_enabled	 = true;
+	foreground_limit = std::clamp(foreground, 0, 1000);
+	background_limit = std::clamp(background, 0, 1000);
 }
 
 void System::open_url(const char *url) {

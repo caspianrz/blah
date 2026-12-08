@@ -6,8 +6,9 @@
 #include "blah_internal.h"
 #include "blah_platform.h"
 #include "blah_renderer.h"
-#include <blah_compiled_shader.h>
+#include "blah_resource_platform.h"
 #include <blah_common.h>
+#include <blah_compiled_shader.h>
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
@@ -32,6 +33,14 @@ namespace Blah {
 		IDXGISwapChain		   *swap_chain			  = nullptr;
 		ID3D11RenderTargetView *backbuffer_view		  = nullptr;
 		ID3D11DepthStencilView *backbuffer_depth_view = nullptr;
+
+		ID3D11Query				 *timer_disjoint = nullptr;
+		ID3D11Query				 *timer_start	 = nullptr;
+		ID3D11Query				 *timer_end		 = nullptr;
+		ResourceClock::time_point next_timer{};
+		bool					  timer_pending = false;
+		bool					  timer_active	= false;
+		void					  begin_gpu_timer();
 
 		// last backbuffer size
 		Point drawable_size;
@@ -746,10 +755,20 @@ namespace Blah {
 		// create default sprite batch shader
 		default_batcher_shader = Shader::create(CompiledShaders::batch_shader_data(info.type));
 
-		return true;
+		const D3D11_QUERY_DESC disjoint{D3D11_QUERY_TIMESTAMP_DISJOINT, 0};
+		const D3D11_QUERY_DESC timestamp{D3D11_QUERY_TIMESTAMP, 0};
+		device->CreateQuery(&disjoint, &timer_disjoint);
+		device->CreateQuery(&timestamp, &timer_start);
+		device->CreateQuery(&timestamp, &timer_end);
+		return static_cast<bool>(default_batcher_shader);
 	}
 
 	void Renderer_D3D11::shutdown() {
+		for (auto *query: {timer_disjoint, timer_start, timer_end})
+			if (query)
+				query->Release();
+		default_batcher_shader.reset();
+
 		// release cached objects
 		for (auto &it: blend_cache)
 			it.state->Release();
@@ -781,7 +800,40 @@ namespace Blah {
 	void Renderer_D3D11::update() {
 	}
 
+	void Renderer_D3D11::begin_gpu_timer() {
+		if (!timer_disjoint || !timer_start || !timer_end)
+			return;
+		if (timer_pending) {
+			D3D11_QUERY_DATA_TIMESTAMP_DISJOINT interval{};
+			UINT64								start = 0, end = 0;
+			constexpr auto flags  = D3D11_ASYNC_GETDATA_DONOTFLUSH;
+			const auto	   status = context->GetData(timer_disjoint, &interval,
+													 sizeof(interval), flags);
+			if (status == S_FALSE)
+				return;
+			if (status == S_OK && !interval.Disjoint && interval.Frequency) {
+				if (context->GetData(timer_start, &start, sizeof(start),
+									 flags) != S_OK ||
+					context->GetData(timer_end, &end, sizeof(end), flags) !=
+						S_OK)
+					return;
+				if (end >= start)
+					ResourcePlatform::submit_gpu_time(static_cast<u64>(
+						(end - start) * (1e9 / interval.Frequency)));
+			}
+			timer_pending = false;
+		}
+		const auto now = ResourceClock::now();
+		if (now >= next_timer) {
+			context->Begin(timer_disjoint);
+			context->End(timer_start);
+			timer_active = true;
+			next_timer	 = now + std::chrono::milliseconds(250);
+		}
+	}
+
 	void Renderer_D3D11::before_render() {
+		begin_gpu_timer();
 		HRESULT hr;
 
 		auto next_window_size = App::get_size();
@@ -824,6 +876,12 @@ namespace Blah {
 	}
 
 	void Renderer_D3D11::after_render() {
+		if (timer_active) {
+			context->End(timer_end);
+			context->End(timer_disjoint);
+			timer_active  = false;
+			timer_pending = true;
+		}
 		auto vsync = App::get_flag(Flags::VSync);
 		auto hr	   = swap_chain->Present(vsync ? 1 : 0, 0);
 		BLAH_ASSERT(SUCCEEDED(hr), "Failed to Present swap chain");

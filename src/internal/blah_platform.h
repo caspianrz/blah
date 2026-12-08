@@ -1,5 +1,6 @@
 #pragma once
 
+#include <blah_app.h>
 #include <blah_common.h>
 #include <blah_filesystem.h>
 #include <blah_input.h>
@@ -33,6 +34,15 @@ namespace Blah {
 
 		// Called when the App sets flags
 		void set_app_flags(u32 flags);
+		bool					 set_swap_interval(int interval);
+		int						 swap_interval();
+		bool					 renderer_supported(RendererType type);
+		std::string				 preference_path(const char *application);
+		std::vector<DisplayInfo> displays();
+		bool					 can_move_between_displays();
+		WindowState				 window_state();
+		bool set_window_state(const WindowState &state, bool restore_position);
+		void sleep_microseconds(u64 microseconds);
 
 		// Gets the Application Window Title in UTF-8
 		const char *get_title();

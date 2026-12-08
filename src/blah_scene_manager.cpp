@@ -102,6 +102,8 @@ void SceneManager::shutdown() {
 		m_batch.reset();
 		m_outgoing.reset();
 		m_incoming.reset();
+		m_present_target.reset();
+		m_present_batch.reset();
 	}
 	if (m_text_input && App::is_running())
 		Input::set_text_input(false);
@@ -307,9 +309,62 @@ void SceneManager::update(float delta) {
 					  .count();
 }
 
+void SceneManager::set_integer_presentation(Point raster_size) {
+	if (m_raster_size == raster_size)
+		return;
+	m_raster_size	= raster_size;
+	m_drawable_size = {0, 0};
+	if (App::is_running() && !m_busy) {
+		const auto &buffer = App::backbuffer();
+		resize(buffer->width(), buffer->height());
+	}
+}
+
+Point SceneManager::presentation_size(Point drawable_size) const {
+	if (m_present_target && drawable_size == m_drawable_size)
+		return {m_present_target->width(), m_present_target->height()};
+	return drawable_size;
+}
+
+void SceneManager::update_presentation(Point drawable) {
+	if (m_drawable_size == drawable)
+		return;
+	m_drawable_size	  = drawable;
+	const auto raster = m_raster_size;
+	const int  factor =
+		raster.x > 0 && raster.y > 0
+			? std::min(drawable.x / raster.x, drawable.y / raster.y)
+			: 0;
+	if (!factor || !App::is_running()) {
+		m_present_target.reset();
+		m_present_batch.reset();
+		return;
+	}
+	if (!m_present_target || m_present_target->width() != raster.x ||
+		m_present_target->height() != raster.y)
+		m_present_target = Target::create(raster.x, raster.y);
+	const auto size	   = raster * factor;
+	m_present_viewport = Rectf((drawable.x - size.x) / 2,
+							   (drawable.y - size.y) / 2, size.x, size.y);
+}
+
+Vec2 SceneManager::presentation_pointer(Vec2 screen, Vec2 drawable) const {
+	if (!m_present_target ||
+		drawable != Vec2(m_drawable_size.x, m_drawable_size.y))
+		return screen;
+	const Vec2 raster(m_present_target->width(), m_present_target->height());
+	return (screen - Vec2(m_present_viewport.x, m_present_viewport.y)) *
+		   raster / Vec2(m_present_viewport.w, m_present_viewport.h);
+}
+
 void SceneManager::resize(int width, int height) {
-	if (m_busy || width <= 0 || height <= 0 ||
-		(width == m_width && height == m_height))
+	if (m_busy || width <= 0 || height <= 0)
+		return;
+	update_presentation({width, height});
+	const auto effective = presentation_size({width, height});
+	width				 = effective.x;
+	height				 = effective.y;
+	if ((width == m_width && height == m_height))
 		return;
 	m_width	 = width;
 	m_height = height;
@@ -341,6 +396,12 @@ void SceneManager::render(const TargetRef &target) {
 		target ? target : (App::is_running() ? App::backbuffer() : TargetRef{});
 	if (!destination || destination->width() <= 0 || destination->height() <= 0)
 		return;
+	const auto output = destination;
+	const bool integer_present =
+		!target && m_present_target &&
+		m_drawable_size == Point(destination->width(), destination->height());
+	if (integer_present)
+		destination = m_present_target;
 	{
 		Busy busy(*this);
 		if (!m_active) {
@@ -397,6 +458,22 @@ void SceneManager::render(const TargetRef &target) {
 			}
 		}
 	}
+	if (integer_present) {
+		if (!m_present_batch)
+			m_present_batch = std::make_unique<Batch>();
+		auto &batch = *m_present_batch;
+		batch.clear();
+		batch.set_sampler(TextureSampler(TextureFilter::Nearest));
+		batch.push_blend(
+			BlendMode(BlendOp::Add, BlendFactor::One, BlendFactor::Zero));
+		batch.tex(destination->texture(0),
+				  Vec2(m_present_viewport.x, m_present_viewport.y), Vec2(0),
+				  Vec2(m_present_viewport.w / destination->width()), 0,
+				  Color::white);
+		output->clear(Color::black, 1, 0, ClearMask::Color);
+		batch.render(output);
+		batch.clear();
+	}
 	m_render_ms = std::chrono::duration<double, std::milli>(
 					  std::chrono::steady_clock::now() - start)
 					  .count();
@@ -421,6 +498,10 @@ bool SceneManager::dispatch(Event2D event, Vec2 target_size) {
 		return false;
 	flush();
 	Busy busy(*this);
+	event.screen = presentation_pointer(event.screen, target_size);
+	const auto raster =
+		presentation_size({int(target_size.x), int(target_size.y)});
+	target_size = Vec2(raster.x, raster.y);
 	for (auto it = m_stack.rbegin();
 		 it != m_stack.rend() && (*it)->receiving_input; ++it)
 		if ((*it)->scene->dispatch(event, target_size))
@@ -441,6 +522,9 @@ void SceneManager::poll_input() {
 	}
 	const auto &buffer = App::backbuffer();
 	const Vec2	size(buffer->width(), buffer->height());
+	const auto	effective =
+		presentation_size({buffer->width(), buffer->height()});
+	const Vec2	raster(effective.x, effective.y);
 	bool		text_input = false;
 	{
 		Busy busy(*this);
@@ -449,9 +533,10 @@ void SceneManager::poll_input() {
 				entry->scene->cancel_input();
 		} else {
 			const auto route = [&](Event2D event) {
+				event.screen = presentation_pointer(event.screen, size);
 				for (auto it = m_stack.rbegin();
 					 it != m_stack.rend() && (*it)->receiving_input; ++it)
-					if ((*it)->scene->dispatch(event, size))
+					if ((*it)->scene->dispatch(event, raster))
 						break;
 			};
 			const Vec2 screen = Input::mouse_draw();

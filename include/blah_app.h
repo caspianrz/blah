@@ -4,6 +4,9 @@
 #include <blah_graphics.h>
 #include <blah_spatial.h>
 
+#include <string>
+#include <vector>
+
 namespace Blah {
 	class SceneManager;
 	// Application Event Functions
@@ -29,6 +32,7 @@ namespace Blah {
 		// Which renderer to use
 		// Default depends on the Platform
 		RendererType renderer_type = RendererType::None;
+		bool		 renderer_fallback = false;
 
 		// Starting width, in pixels.
 		// Depending on the OS DPI, the true window size may be a multiple of
@@ -84,6 +88,22 @@ namespace Blah {
 		bool automatic_scenes = true;
 	};
 
+	enum class WindowMode { Windowed, Borderless, Fullscreen };
+
+	struct DisplayInfo {
+		u32				   id;
+		std::string		   name;
+		Point			   desktop_size;
+		std::vector<Point> resolutions;
+	};
+
+	struct WindowState {
+		WindowMode mode	   = WindowMode::Windowed;
+		u32		   display = 0;
+		Point	   size{0, 0};
+		Point	   position{0, 0};
+	};
+
 	// Application
 	namespace App {
 		SceneManager &scenes();
@@ -101,6 +121,23 @@ namespace Blah {
 
 		// Gets the config data used to run the application
 		const Config &config();
+
+		// Safe before App::run; returns an owning copy of the platform path.
+		std::string				  preference_path(const char *application);
+		std::vector<RendererType> available_renderers();
+		const char				 *renderer_name(RendererType type);
+		std::vector<DisplayInfo>  displays();
+		bool					  can_move_between_displays();
+		WindowState				  window_state();
+		// Apply and verify the requested mode, display, and window/fullscreen
+		// size.
+		bool set_window_state(const WindowState &state,
+							  bool				 restore_position = false);
+		bool set_swap_interval(int interval);
+		bool supports_swap_interval(int interval);
+		// Zero means unlimited. These limits never change the fixed update
+		// rate.
+		void set_frame_limits(int foreground, int background);
 
 		// Gets the working path
 		const char *path();

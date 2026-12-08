@@ -1,6 +1,8 @@
 #include "internal/blah_internal.h"
 
 #include <blah_graphics.h>
+
+#include <atomic>
 #include <blah_stream.h>
 #include <string.h> // for strcmp
 
@@ -125,6 +127,30 @@ ShaderRef Shader::create(const ShaderData &data) {
 	return shader;
 }
 
+namespace {
+	std::atomic<u64> tracked_texture_bytes{0};
+	std::atomic<u64> tracked_targets{0};
+} // namespace
+
+Texture::~Texture() {
+	tracked_texture_bytes.fetch_sub(m_tracked_bytes, std::memory_order_relaxed);
+}
+
+void Texture::track_storage() {
+	if (m_tracked_bytes)
+		return;
+	const int bytes = format() == TextureFormat::R	  ? 1
+					  : format() == TextureFormat::RG ? 2
+													  : 4;
+	m_tracked_bytes = u64(width()) * u64(height()) * bytes;
+	tracked_texture_bytes.fetch_add(m_tracked_bytes, std::memory_order_relaxed);
+}
+
+Target::~Target() {
+	if (m_tracked)
+		tracked_targets.fetch_sub(1, std::memory_order_relaxed);
+}
+
 TextureRef Texture::create(const Image &image) {
 	return create(image.width, image.height, TextureFormat::RGBA,
 				  (unsigned char *) image.pixels);
@@ -142,6 +168,8 @@ TextureRef Texture::create(int width, int height, TextureFormat format,
 	if (auto renderer = Internal::app_renderer()) {
 		auto tex = renderer->create_texture(width, height, format);
 
+		if (tex)
+			tex->track_storage();
 		if (tex && data != nullptr)
 			tex->set_data(data);
 
@@ -201,9 +229,18 @@ TargetRef Target::create(int width, int height,
 	BLAH_ASSERT(color_count <= Attachments::capacity - 1,
 				"Exceeded maximum Color texture count");
 
-	if (auto renderer = Internal::app_renderer())
-		return renderer->create_target(width, height, textures.data(),
-									   textures.size());
+	if (auto renderer = Internal::app_renderer()) {
+		auto target = renderer->create_target(width, height, textures.data(),
+											  textures.size());
+		if (target) {
+			target->m_tracked = true;
+			tracked_targets.fetch_add(1, std::memory_order_relaxed);
+			for (const auto &texture: target->textures())
+				if (texture)
+					texture->track_storage();
+		}
+		return target;
+	}
 
 	return TargetRef();
 }
@@ -609,8 +646,17 @@ void Internal::begin_render_stats() {
 	current_frame_stats = {};
 }
 
-void Internal::end_render_stats() {
+void Internal::end_render_stats(double cpu_render_ms) {
+	current_frame_stats.cpu_render_ms = cpu_render_ms;
+	current_frame_stats.texture_bytes =
+		tracked_texture_bytes.load(std::memory_order_relaxed);
+	current_frame_stats.render_targets =
+		tracked_targets.load(std::memory_order_relaxed);
 	completed_frame_stats = current_frame_stats;
+}
+
+void Internal::record_sprite() {
+	++current_frame_stats.sprites;
 }
 
 void Internal::record_batch_flush(BatchFlushCause cause) {
