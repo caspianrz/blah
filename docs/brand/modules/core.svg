@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img">
+<title>noon core</title>
+<path d="M52 12H76L80 23L91 28L102 24L116 43L109 54L110 70L118 80L104 100L91 97L79 105L76 116H52L48 105L37 100L24 104L10 84L18 72L18 57L10 46L24 26L37 30L48 24Z" fill="#bcb8ce" stroke="#261e31" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+<ellipse cx="64" cy="65" rx="31" ry="31" fill="#fff8e7"/><g transform="translate(64 64) scale(1)">
+<ellipse cx="-21" cy="6" rx="6" ry="3" fill="#ff9da7"/><ellipse cx="21" cy="6" rx="6" ry="3" fill="#ff9da7"/><ellipse cx="-15" cy="0" rx="3.8" ry="5" fill="#261e31"/><ellipse cx="15" cy="0" rx="3.8" ry="5" fill="#261e31"/><path d="M-5 3q5 7 10 0" fill="none" stroke="#261e31" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+
+</g>
+
+</svg>

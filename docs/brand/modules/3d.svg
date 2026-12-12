@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img">
+<title>noon 3d</title>
+<path d="M56 12Q64 8 72 12L109 30Q116 33 116 42V85Q116 94 108 98L72 116Q64 120 56 116L20 98Q12 94 12 85V42Q12 33 19 30Z" fill="#c5a1ff" stroke="#261e31" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M15 35L58 55Q64 58 70 55L113 35M64 57V116" fill="#ffffff00" stroke="#261e31" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+<g transform="translate(64 79) scale(0.95)">
+<ellipse cx="0" cy="1" rx="27" ry="16" fill="#c5a1ff"/><g transform="translate(0 0) scale(1)">
+<ellipse cx="-21" cy="6" rx="6" ry="3" fill="#ff9da7"/><ellipse cx="21" cy="6" rx="6" ry="3" fill="#ff9da7"/><ellipse cx="-15" cy="0" rx="3.8" ry="5" fill="#261e31"/><ellipse cx="15" cy="0" rx="3.8" ry="5" fill="#261e31"/><path d="M-5 3q5 7 10 0" fill="none" stroke="#261e31" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+
+</g>
+
+</g>
+
+</svg>

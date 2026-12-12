@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img">
+<title>noon audio</title>
+<path d="M17 76C17 1 111 1 111 76" fill="none" stroke="#261e31" stroke-width="17" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M17 76C17 1 111 1 111 76" fill="none" stroke="#ff9dc3" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="24" y="43" width="80" height="68" rx="34" fill="#ff9dc3" stroke="#261e31" stroke-width="5"/><rect x="7" y="56" width="25" height="46" rx="12" fill="#ff9dc3" stroke="#261e31" stroke-width="5"/><rect x="96" y="56" width="25" height="46" rx="12" fill="#ff9dc3" stroke="#261e31" stroke-width="5"/><g transform="translate(64 74) scale(1)">
+<ellipse cx="-21" cy="6" rx="6" ry="3" fill="#ff9da7"/><ellipse cx="21" cy="6" rx="6" ry="3" fill="#ff9da7"/><ellipse cx="-15" cy="0" rx="3.8" ry="5" fill="#261e31"/><ellipse cx="15" cy="0" rx="3.8" ry="5" fill="#261e31"/><path d="M-5 3q5 7 10 0" fill="none" stroke="#261e31" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+
+</g>
+
+</svg>
